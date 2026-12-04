@@ -4,11 +4,20 @@ export const HISTORY_MARKER = 'math-bridge-v1' as const;
 
 export type IndexSubView = 'none' | 'lesson-modal' | 'gap-hunter';
 export type WorkshopStep = 'workshop' | 'combo-test' | 'passed';
+export type OnboardingHistoryStep = 'hero' | 'name' | 'major' | 'goal' | 'ready';
+export type SubjectHistoryStep = 'subject' | 'path';
+export type LessonHistoryPhase = 'skip-gate' | 'warmup' | 'stations';
 
 export interface AppHistoryRoute {
   appMarker: typeof HISTORY_MARKER;
   seq: number;
   screen: AppScreen;
+  isExitSentinel?: boolean;
+  onboardingStep: OnboardingHistoryStep;
+  subjectStep: SubjectHistoryStep;
+  testQuestionIdx: number;
+  lessonPhase: LessonHistoryPhase;
+  lessonStationIdx: number;
   activeLessonId: number;
   lessonEntryMode: 'skip-gate' | 'lesson';
   activeUnitId: number;
@@ -46,6 +55,12 @@ export function createRoute(
     appMarker: HISTORY_MARKER,
     seq,
     screen: partial.screen,
+    isExitSentinel: Boolean(partial.isExitSentinel),
+    onboardingStep: partial.onboardingStep ?? 'hero',
+    subjectStep: partial.subjectStep ?? 'subject',
+    testQuestionIdx: partial.testQuestionIdx ?? 0,
+    lessonPhase: partial.lessonPhase ?? 'stations',
+    lessonStationIdx: partial.lessonStationIdx ?? 0,
     activeLessonId: partial.activeLessonId ?? 1,
     lessonEntryMode: partial.lessonEntryMode ?? 'lesson',
     activeUnitId: partial.activeUnitId ?? 1,
@@ -69,6 +84,12 @@ export function isValidHistoryRoute(raw: unknown): raw is AppHistoryRoute {
 export function areRoutesEquivalent(a: AppHistoryRoute, b: AppHistoryRoute): boolean {
   return (
     a.screen === b.screen &&
+    Boolean(a.isExitSentinel) === Boolean(b.isExitSentinel) &&
+    a.onboardingStep === b.onboardingStep &&
+    a.subjectStep === b.subjectStep &&
+    a.testQuestionIdx === b.testQuestionIdx &&
+    a.lessonPhase === b.lessonPhase &&
+    a.lessonStationIdx === b.lessonStationIdx &&
     a.activeLessonId === b.activeLessonId &&
     a.lessonEntryMode === b.lessonEntryMode &&
     a.activeUnitId === b.activeUnitId &&
@@ -90,22 +111,40 @@ export function createHistoryStackState(initialRoute: AppHistoryRoute): HistoryS
 }
 
 export function createSeededInitialStack(initialRoute: AppHistoryRoute): HistoryStackState {
+  const sentinel = createRoute(
+    {
+      screen: 'onboarding',
+      onboardingStep: 'hero',
+      isExitSentinel: true,
+      expandedUnitId: initialRoute.expandedUnitId,
+    },
+    1
+  );
+
   if (initialRoute.screen === 'index') {
     const onboardingEntry = createRoute(
       {
         screen: 'onboarding',
+        onboardingStep: 'ready',
+        isExitSentinel: false,
         expandedUnitId: initialRoute.expandedUnitId,
       },
-      1
+      2
     );
-    const indexEntry = createRoute(initialRoute, 2);
+    const indexEntry = createRoute({ ...initialRoute, isExitSentinel: false }, 3);
     return {
-      entries: [onboardingEntry, indexEntry],
-      cursor: 1,
-      nextSeq: 3,
+      entries: [sentinel, onboardingEntry, indexEntry],
+      cursor: 2,
+      nextSeq: 4,
     };
   }
-  return createHistoryStackState(initialRoute);
+
+  const activeEntry = createRoute({ ...initialRoute, isExitSentinel: false }, 2);
+  return {
+    entries: [sentinel, activeEntry],
+    cursor: 1,
+    nextSeq: 3,
+  };
 }
 
 export function pushRouteToStack(
@@ -117,6 +156,7 @@ export function pushRouteToStack(
     {
       ...current,
       ...nextPartial,
+      isExitSentinel: Boolean(nextPartial.isExitSentinel),
     },
     stack.nextSeq
   );
@@ -148,6 +188,7 @@ export function replaceRouteInStack(
     {
       ...current,
       ...nextPartial,
+      isExitSentinel: Boolean(nextPartial.isExitSentinel),
     },
     seq
   );
@@ -216,11 +257,11 @@ export function findBackDeltaToPredicate(
 export function routeToHash(route: AppHistoryRoute): string {
   switch (route.screen) {
     case 'onboarding':
-      return '#onboarding';
+      return route.onboardingStep === 'hero' ? '#onboarding' : `#onboarding-${route.onboardingStep}`;
     case 'subject':
-      return '#subject';
+      return route.subjectStep === 'path' ? '#subject-path' : '#subject';
     case 'quick-test':
-      return '#quick-test';
+      return `#quick-test-${route.testQuestionIdx + 1}`;
     case 'test-results':
       return '#test-results';
     case 'index':
@@ -232,7 +273,10 @@ export function routeToHash(route: AppHistoryRoute): string {
       }
       return '#index';
     case 'lesson':
-      return `#lesson-${route.activeLessonId}`;
+      if (route.lessonPhase === 'stations') {
+        return `#lesson-${route.activeLessonId}-s${route.lessonStationIdx + 1}`;
+      }
+      return `#lesson-${route.activeLessonId}-${route.lessonPhase}`;
     case 'unit-workshop':
       return route.workshopStep === 'combo-test'
         ? `#workshop-${route.activeUnitId}-test`

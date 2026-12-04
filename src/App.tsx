@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import type { AppScreen, NotationMode, QuickTestSummary, UserProfile } from './types';
 import { ALL_LESSONS, ALL_UNITS, QUICK_TEST_14_QUESTIONS } from './data/unitsData';
+import { MAJOR_OPTIONS, PRESET_GOALS } from './data/constants';
 import { getWarmupLessonId } from './utils/curriculum';
 import {
   applyPopStateToStack,
@@ -14,10 +16,11 @@ import {
   replaceRouteInStack,
   type AppHistoryRoute,
   type HistoryStackState,
+  type OnboardingHistoryStep,
   type WorkshopStep,
 } from './utils/historyNavigation';
 import { TopBar } from './components/TopBar';
-import { OnboardingScreen } from './components/OnboardingScreen';
+import { OnboardingScreen, type OnboardingDraft } from './components/OnboardingScreen';
 import { SubjectAndPathScreen } from './components/SubjectAndPathScreen';
 import { QuickTestResultsScreen, QuickTestScreen } from './components/QuickTestScreen';
 import { CurriculumIndexScreen } from './components/CurriculumIndexScreen';
@@ -53,6 +56,53 @@ function loadInitialState(): PersistedState {
   };
 }
 
+function createInitialDraftFromUser(user: UserProfile | null): OnboardingDraft {
+  if (!user) {
+    return {
+      nameInput: '',
+      confirmedName: '',
+      showWelcomeBanner: false,
+      selectedMajor: '',
+      selectedGoalType: '',
+      customGoalText: '',
+    };
+  }
+  const matchedMajor = MAJOR_OPTIONS.some((m) => m.label === user.major) ? user.major : '';
+  const isPresetGoal = PRESET_GOALS.includes(user.goal);
+  return {
+    nameInput: user.name,
+    confirmedName: user.name,
+    showWelcomeBanner: Boolean(user.name),
+    selectedMajor: matchedMajor,
+    selectedGoalType: user.goal ? (isPresetGoal ? user.goal : 'custom') : '',
+    customGoalText: user.goal && !isPresetGoal ? user.goal : '',
+  };
+}
+
+function clampOnboardingStep(
+  requested: OnboardingHistoryStep,
+  draft: OnboardingDraft
+): OnboardingHistoryStep {
+  if (requested === 'hero') return 'hero';
+  const hasConfirmedName = Boolean(draft.confirmedName);
+  if (!hasConfirmedName) return 'name';
+
+  const hasValidMajor = MAJOR_OPTIONS.some((m) => m.label === draft.selectedMajor);
+  if (!hasValidMajor) {
+    return requested === 'name' ? 'name' : 'major';
+  }
+
+  const effectiveGoal =
+    draft.selectedGoalType === 'custom' ? draft.customGoalText.trim() : draft.selectedGoalType;
+  const hasValidGoal = effectiveGoal.length >= 3;
+  if (!hasValidGoal) {
+    if (requested === 'name' || requested === 'major') return requested;
+    return 'goal';
+  }
+
+  return requested;
+}
+
 function buildInitialRoute(isAutostart: boolean, hasUser: boolean): AppHistoryRoute {
   if (typeof window !== 'undefined' && isValidHistoryRoute(window.history.state)) {
     const existing = window.history.state;
@@ -60,7 +110,7 @@ function buildInitialRoute(isAutostart: boolean, hasUser: boolean): AppHistoryRo
       return createRoute({ ...existing, screen: 'index' }, existing.seq);
     }
     if (!hasUser && !isAutostart && existing.screen !== 'onboarding') {
-      return createRoute({ screen: 'onboarding' }, existing.seq);
+      return createRoute({ screen: 'onboarding', onboardingStep: 'hero' }, existing.seq);
     }
     return existing;
   }
@@ -68,11 +118,21 @@ function buildInitialRoute(isAutostart: boolean, hasUser: boolean): AppHistoryRo
   return createRoute(
     {
       screen: isAutostart || hasUser ? 'index' : 'onboarding',
+      onboardingStep: hasUser ? 'ready' : 'hero',
       expandedUnitId: ALL_UNITS[0]?.id ?? 1,
     },
     1
   );
 }
+
+const LESSON_LOCKED_SCREENS: ReadonlySet<AppScreen> = new Set<AppScreen>([
+  'index',
+  'lesson',
+  'unit-workshop',
+  'unit-test',
+  'anchor-vault',
+  'graduation',
+]);
 
 export default function App() {
   const isAutostart =
@@ -85,8 +145,8 @@ export default function App() {
         ...loaded,
         user: {
           name: 'محمد',
-          major: 'الهندسة الكهربائية والإلكترونية',
-          goal: 'فهم محاضرات الجامعة بدون حفظ أعمى',
+          major: 'كهربائية',
+          goal: 'ربط الأساسيات بسوق العمل',
           notation: 'AR',
         },
       };
@@ -94,27 +154,81 @@ export default function App() {
     return loaded;
   });
 
+  const [onboardingDraft, setOnboardingDraft] = useState<OnboardingDraft>(() =>
+    createInitialDraftFromUser(state.user)
+  );
+  const [popScrollToken, setPopScrollToken] = useState(0);
+  const [showExitConfirmModal, setShowExitConfirmModal] = useState(false);
+  const [sessionEpoch, setSessionEpoch] = useState(0);
+
   const [route, setRoute] = useState<AppHistoryRoute>(() => {
     const loaded = loadInitialState();
     return buildInitialRoute(isAutostart, Boolean(loaded.user));
   });
+
+  const [quickTestSummary, setQuickTestSummary] = useState<QuickTestSummary | null>(null);
+  const [quickTestAnswers, setQuickTestAnswers] = useState<Record<string, number>>({});
+  const [lessonsUnlocked, setLessonsUnlocked] = useState<boolean>(() =>
+    Boolean(
+      isAutostart ||
+        state.completedLessonIds.length > 0 ||
+        state.masteredUnitIds.length > 0 ||
+        state.gapUnitIds.length > 0
+    )
+  );
 
   const stackRef = useRef<HistoryStackState>(createHistoryStackState(route));
   const routeRef = useRef<AppHistoryRoute>(route);
   routeRef.current = route;
   const hasUserRef = useRef(Boolean(state.user));
   hasUserRef.current = Boolean(state.user);
-
-  const [quickTestSummary, setQuickTestSummary] = useState<QuickTestSummary | null>(null);
-  const [selectedSubject, setSelectedSubject] = useState<'math' | null>(null);
+  const draftRef = useRef(onboardingDraft);
+  draftRef.current = onboardingDraft;
+  const hasTestResultsRef = useRef(Boolean(quickTestSummary));
+  hasTestResultsRef.current = Boolean(quickTestSummary);
+  const canAccessLessonsRef = useRef(
+    Boolean(
+      state.user &&
+        (lessonsUnlocked ||
+          quickTestSummary !== null ||
+          LESSON_LOCKED_SCREENS.has(route.screen))
+    )
+  );
+  canAccessLessonsRef.current = Boolean(
+    state.user &&
+      (lessonsUnlocked ||
+        quickTestSummary !== null ||
+        LESSON_LOCKED_SCREENS.has(route.screen))
+  );
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const isEmpty =
+        !state.user &&
+        state.completedLessonIds.length === 0 &&
+        state.masteredUnitIds.length === 0 &&
+        state.gapUnitIds.length === 0 &&
+        state.savedAnchorLessonIds.length === 0;
+      if (isEmpty) {
+        localStorage.removeItem(STORAGE_KEY);
+      } else {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      }
     } catch {
       // Ignore storage quota errors
     }
   }, [state]);
+
+  useEffect(() => {
+    if (!showExitConfirmModal || typeof window === 'undefined') return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setShowExitConfirmModal(false);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showExitConfirmModal]);
 
   // Ensure initial browser history entry is synced once on mount and listen for mobile hardware/gesture Back (popstate)
   useEffect(() => {
@@ -122,21 +236,31 @@ export default function App() {
 
     const initial = routeRef.current;
     const hadValidState = isValidHistoryRoute(window.history.state);
-    if (!hadValidState && initial.screen === 'index') {
-      const seeded = createSeededInitialStack(initial);
+    const needsSeed =
+      !hadValidState || Boolean(initial.isExitSentinel) || initial.seq <= 1;
+
+    if (needsSeed) {
+      const seeded = createSeededInitialStack({
+        ...initial,
+        isExitSentinel: false,
+      });
       stackRef.current = seeded;
+      const activeSeeded = seeded.entries[seeded.cursor];
+      routeRef.current = activeSeeded;
       try {
         window.history.replaceState(
           seeded.entries[0],
           '',
           buildUrlWithRouteHash(window.location.href, seeded.entries[0])
         );
-        window.history.pushState(
-          seeded.entries[1],
-          '',
-          buildUrlWithRouteHash(window.location.href, seeded.entries[1])
-        );
-        setRoute(seeded.entries[1]);
+        for (let i = 1; i < seeded.entries.length; i++) {
+          window.history.pushState(
+            seeded.entries[i],
+            '',
+            buildUrlWithRouteHash(window.location.href, seeded.entries[i])
+          );
+        }
+        setRoute(activeSeeded);
       } catch {
         // Ignore restricted history environments
       }
@@ -150,19 +274,157 @@ export default function App() {
     }
 
     function handlePopState(event: PopStateEvent) {
-      const prevScreen = routeRef.current.screen;
+      const prevRoute = routeRef.current;
+      const prevScreen = prevRoute.screen;
+      const prevCursor = stackRef.current.cursor;
       const fallback = createRoute(
         {
           screen: hasUserRef.current ? 'index' : 'onboarding',
-          expandedUnitId: routeRef.current.expandedUnitId,
+          onboardingStep: hasUserRef.current ? 'ready' : 'hero',
+          expandedUnitId: prevRoute.expandedUnitId,
         },
         stackRef.current.nextSeq
       );
       const { stack, activeRoute } = applyPopStateToStack(stackRef.current, event.state, fallback);
-      stackRef.current = stack;
-      setRoute(activeRoute);
 
-      if (activeRoute.screen !== prevScreen) {
+      const poppedToSentinel = Boolean(activeRoute.isExitSentinel);
+      const poppedBackwardFromPage1 =
+        prevScreen === 'onboarding' &&
+        (poppedToSentinel ||
+          !isValidHistoryRoute(event.state) ||
+          stack.cursor < prevCursor ||
+          activeRoute.screen !== 'onboarding');
+
+      if (poppedBackwardFromPage1) {
+        const existingSentinel = stackRef.current.entries.find((e) => e.isExitSentinel);
+        const sentinel =
+          existingSentinel ??
+          createRoute(
+            {
+              screen: 'onboarding',
+              onboardingStep: 'hero',
+              isExitSentinel: true,
+              expandedUnitId: prevRoute.expandedUnitId,
+            },
+            1
+          );
+        const nextSeq = Math.max(stackRef.current.nextSeq, sentinel.seq + 1, prevRoute.seq + 1);
+        const restoreRoute = createRoute(
+          {
+            ...prevRoute,
+            isExitSentinel: false,
+            onboardingStep: clampOnboardingStep(prevRoute.onboardingStep, draftRef.current),
+          },
+          nextSeq
+        );
+        stackRef.current = {
+          entries: [sentinel, restoreRoute],
+          cursor: 1,
+          nextSeq: nextSeq + 1,
+        };
+        routeRef.current = restoreRoute;
+        setRoute(restoreRoute);
+        try {
+          window.history.pushState(
+            restoreRoute,
+            '',
+            buildUrlWithRouteHash(window.location.href, restoreRoute)
+          );
+        } catch {
+          // Ignore restricted history environments
+        }
+        setShowExitConfirmModal(true);
+        return;
+      }
+
+      if (poppedToSentinel) {
+        const nextSeq = Math.max(stackRef.current.nextSeq, activeRoute.seq + 1);
+        const page1Route = createRoute(
+          {
+            screen: 'onboarding',
+            onboardingStep: hasUserRef.current
+              ? 'ready'
+              : clampOnboardingStep(prevRoute.onboardingStep, draftRef.current),
+            isExitSentinel: false,
+            expandedUnitId: prevRoute.expandedUnitId,
+          },
+          nextSeq
+        );
+        stackRef.current = {
+          entries: [activeRoute, page1Route],
+          cursor: 1,
+          nextSeq: nextSeq + 1,
+        };
+        routeRef.current = page1Route;
+        setRoute(page1Route);
+        try {
+          window.history.pushState(
+            page1Route,
+            '',
+            buildUrlWithRouteHash(window.location.href, page1Route)
+          );
+        } catch {
+          // Ignore restricted history environments
+        }
+        setShowExitConfirmModal(false);
+        setPopScrollToken((t) => t + 1);
+        return;
+      }
+
+      let enforcedRoute = activeRoute;
+      if (!hasUserRef.current && enforcedRoute.screen !== 'onboarding') {
+        enforcedRoute = {
+          ...enforcedRoute,
+          screen: 'onboarding',
+          onboardingStep: clampOnboardingStep(enforcedRoute.onboardingStep, draftRef.current),
+        };
+      } else if (enforcedRoute.screen === 'test-results' && !hasTestResultsRef.current) {
+        enforcedRoute = {
+          ...enforcedRoute,
+          screen: hasUserRef.current ? 'subject' : 'onboarding',
+          subjectStep: 'path',
+        };
+      } else if (
+        LESSON_LOCKED_SCREENS.has(enforcedRoute.screen) &&
+        !canAccessLessonsRef.current
+      ) {
+        enforcedRoute = {
+          ...enforcedRoute,
+          screen: hasUserRef.current ? 'subject' : 'onboarding',
+        };
+      }
+
+      if (enforcedRoute.screen === 'onboarding') {
+        enforcedRoute = {
+          ...enforcedRoute,
+          onboardingStep: clampOnboardingStep(enforcedRoute.onboardingStep, draftRef.current),
+        };
+      }
+
+      if (enforcedRoute !== activeRoute) {
+        const clamped = replaceRouteInStack(stack, enforcedRoute);
+        stackRef.current = clamped.stack;
+        enforcedRoute = clamped.route;
+        try {
+          window.history.replaceState(
+            enforcedRoute,
+            '',
+            buildUrlWithRouteHash(window.location.href, enforcedRoute)
+          );
+        } catch {
+          // Ignore restricted history environments
+        }
+      } else {
+        stackRef.current = stack;
+      }
+
+      setShowExitConfirmModal(false);
+      routeRef.current = enforcedRoute;
+      setRoute(enforcedRoute);
+
+      if (enforcedRoute.screen === 'onboarding') {
+        setPopScrollToken((t) => t + 1);
+      } else if (enforcedRoute.screen !== prevScreen) {
         window.scrollTo({ top: 0 });
       }
     }
@@ -180,6 +442,7 @@ export default function App() {
     if (!changed) return;
     const screenChanged = nextRoute.screen !== routeRef.current.screen;
     stackRef.current = stack;
+    routeRef.current = nextRoute;
     setRoute(nextRoute);
 
     if (typeof window !== 'undefined') {
@@ -200,6 +463,7 @@ export default function App() {
     const { stack, route: nextRoute } = replaceRouteInStack(stackRef.current, nextPartial);
     const screenChanged = nextRoute.screen !== routeRef.current.screen;
     stackRef.current = stack;
+    routeRef.current = nextRoute;
     setRoute(nextRoute);
 
     if (typeof window !== 'undefined') {
@@ -254,6 +518,12 @@ export default function App() {
   }
 
   function handleCompleteOnboarding(data: { name: string; major: string; goal: string }) {
+    if (routeRef.current.screen === 'onboarding' && routeRef.current.onboardingStep !== 'ready') {
+      replaceRoute({
+        screen: 'onboarding',
+        onboardingStep: 'ready',
+      });
+    }
     setState((prev) => ({
       ...prev,
       user: {
@@ -263,7 +533,67 @@ export default function App() {
         notation: prev.user?.notation ?? 'AR',
       },
     }));
-    pushRoute({ screen: 'subject' });
+    pushRoute({ screen: 'subject', subjectStep: 'subject' });
+  }
+
+  function handleConfirmExit() {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+
+    const emptyState: PersistedState = {
+      user: null,
+      completedLessonIds: [],
+      masteredUnitIds: [],
+      gapUnitIds: [],
+      savedAnchorLessonIds: [],
+    };
+    const emptyDraft = createInitialDraftFromUser(null);
+
+    hasUserRef.current = false;
+    draftRef.current = emptyDraft;
+    hasTestResultsRef.current = false;
+    canAccessLessonsRef.current = false;
+
+    setState(emptyState);
+    setOnboardingDraft(emptyDraft);
+    setQuickTestSummary(null);
+    setQuickTestAnswers({});
+    setLessonsUnlocked(false);
+    setShowExitConfirmModal(false);
+    setSessionEpoch((n) => n + 1);
+
+    const freshSeeded = createSeededInitialStack(
+      createRoute({
+        screen: 'onboarding',
+        onboardingStep: 'hero',
+        expandedUnitId: ALL_UNITS[0]?.id ?? 1,
+      })
+    );
+    stackRef.current = freshSeeded;
+    const activeFresh = freshSeeded.entries[freshSeeded.cursor];
+    routeRef.current = activeFresh;
+    setRoute(activeFresh);
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.history.replaceState(
+          freshSeeded.entries[0],
+          '',
+          buildUrlWithRouteHash(window.location.href, freshSeeded.entries[0])
+        );
+        window.history.pushState(
+          activeFresh,
+          '',
+          buildUrlWithRouteHash(window.location.href, activeFresh)
+        );
+      } catch {
+        // Ignore restricted history environments
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }
 
   function handleUpdateNotation(mode: NotationMode) {
@@ -283,13 +613,13 @@ export default function App() {
 
   function handleFinishQuickTest(summary: QuickTestSummary) {
     setQuickTestSummary(summary);
+    setLessonsUnlocked(true);
     setState((prev) => ({
       ...prev,
       masteredUnitIds: summary.masteredUnitIds,
       gapUnitIds: summary.weakUnitIds,
     }));
-    // Replace quick-test entry so hardware Back from results returns cleanly to subject path selection
-    replaceRoute({ screen: 'test-results' });
+    pushRoute({ screen: 'test-results' });
   }
 
   function handleCompleteUnitRetest(unitId: number, passed: boolean) {
@@ -315,11 +645,14 @@ export default function App() {
 
   function handleEnterLessonDirect(lessonId: number, unitIdOverride?: number) {
     const lessonObj = ALL_LESSONS.find((l) => l.id === lessonId);
+    const warmupId = getWarmupLessonId(lessonId, state.completedLessonIds, ALL_LESSONS);
     const nextExpanded = unitIdOverride ?? lessonObj?.unitId ?? routeRef.current.expandedUnitId;
     const nextFields = {
       screen: 'lesson' as const,
       activeLessonId: lessonId,
       lessonEntryMode: 'lesson' as const,
+      lessonPhase: warmupId ? ('warmup' as const) : ('stations' as const),
+      lessonStationIdx: 0,
       expandedUnitId: nextExpanded,
       indexSubView: 'none' as const,
       modalLessonId: null,
@@ -340,6 +673,8 @@ export default function App() {
       screen: 'lesson' as const,
       activeLessonId: lessonId,
       lessonEntryMode: 'skip-gate' as const,
+      lessonPhase: 'skip-gate' as const,
+      lessonStationIdx: 0,
       expandedUnitId: nextExpanded,
       indexSubView: 'none' as const,
       modalLessonId: null,
@@ -381,10 +716,13 @@ export default function App() {
     // Otherwise advance cleanly to next lesson in index or back to index
     const nextLesson = ALL_LESSONS.find((l) => l.id === lessonId + 1);
     if (nextLesson) {
+      const nextWarmupId = getWarmupLessonId(nextLesson.id, nextCompleted, ALL_LESSONS);
       replaceRoute({
         screen: 'lesson',
         activeLessonId: nextLesson.id,
         lessonEntryMode: 'lesson',
+        lessonPhase: nextWarmupId ? 'warmup' : 'stations',
+        lessonStationIdx: 0,
         expandedUnitId: nextLesson.unitId,
       });
     } else {
@@ -418,8 +756,20 @@ export default function App() {
     }
   }
 
-  const screen: AppScreen =
-    route.screen === 'test-results' && !quickTestSummary ? 'index' : route.screen;
+  const canAccessLessons = Boolean(
+    state.user &&
+      (lessonsUnlocked ||
+        quickTestSummary !== null ||
+        LESSON_LOCKED_SCREENS.has(route.screen))
+  );
+
+  const screen: AppScreen = !state.user
+    ? 'onboarding'
+    : route.screen === 'test-results' && !quickTestSummary
+      ? 'subject'
+      : LESSON_LOCKED_SCREENS.has(route.screen) && !canAccessLessons
+        ? 'subject'
+        : route.screen;
 
   const activeLesson = ALL_LESSONS.find((l) => l.id === route.activeLessonId) ?? ALL_LESSONS[0];
   const warmupLessonId = getWarmupLessonId(activeLesson.id, state.completedLessonIds, ALL_LESSONS);
@@ -434,9 +784,58 @@ export default function App() {
         completedCount={state.completedLessonIds.length}
         totalLessons={ALL_LESSONS.length}
         savedAnchorsCount={state.savedAnchorLessonIds.length}
+        hasTestResults={Boolean(quickTestSummary)}
+        canAccessLessons={canAccessLessons}
         onNavigate={(target) => {
           if (target === 'index') {
             navigateBackToIndex();
+          } else if (target === 'onboarding') {
+            if (routeRef.current.screen === 'onboarding') return;
+            const delta = findBackDeltaToPredicate(
+              stackRef.current,
+              (r) => r.screen === 'onboarding' && !r.isExitSentinel
+            );
+            if (delta !== null && typeof window !== 'undefined') {
+              window.history.go(delta);
+            } else {
+              const onboardingRoute = createRoute({
+                screen: 'onboarding',
+                onboardingStep: state.user
+                  ? 'ready'
+                  : clampOnboardingStep(routeRef.current.onboardingStep, draftRef.current),
+                expandedUnitId: routeRef.current.expandedUnitId,
+              });
+              const reseeded = createSeededInitialStack(onboardingRoute);
+              stackRef.current = reseeded;
+              const activeOnboarding = reseeded.entries[reseeded.cursor];
+              routeRef.current = activeOnboarding;
+              setRoute(activeOnboarding);
+              if (typeof window !== 'undefined') {
+                try {
+                  window.history.replaceState(
+                    reseeded.entries[0],
+                    '',
+                    buildUrlWithRouteHash(window.location.href, reseeded.entries[0])
+                  );
+                  window.history.pushState(
+                    activeOnboarding,
+                    '',
+                    buildUrlWithRouteHash(window.location.href, activeOnboarding)
+                  );
+                } catch {
+                  // Ignore restricted history environments
+                }
+                window.scrollTo({ top: 0 });
+              }
+            }
+          } else if (target === 'subject') {
+            pushRoute({
+              screen: 'subject',
+              subjectStep: routeRef.current.subjectStep,
+              indexSubView: 'none',
+              modalLessonId: null,
+              openUnitRetestOnIndex: false,
+            });
           } else {
             pushRoute({
               screen: target,
@@ -451,9 +850,23 @@ export default function App() {
 
       {screen === 'onboarding' && (
         <OnboardingScreen
+          key={sessionEpoch}
           initialName={state.user?.name}
           initialMajor={state.user?.major}
           initialGoal={state.user?.goal}
+          draft={onboardingDraft}
+          onDraftChange={(nextDraft) => {
+            draftRef.current = nextDraft;
+            setOnboardingDraft(nextDraft);
+          }}
+          historyStep={clampOnboardingStep(route.onboardingStep, onboardingDraft)}
+          onHistoryStepChange={(step) => {
+            replaceRoute({
+              screen: 'onboarding',
+              onboardingStep: clampOnboardingStep(step, draftRef.current),
+            });
+          }}
+          popScrollToken={popScrollToken}
           onComplete={handleCompleteOnboarding}
         />
       )}
@@ -461,10 +874,13 @@ export default function App() {
       {screen === 'subject' && state.user && (
         <SubjectAndPathScreen
           user={state.user}
-          selectedSubject={selectedSubject}
-          onSelectSubject={(subject) => setSelectedSubject(subject)}
+          selectedSubject={route.subjectStep === 'path' ? 'math' : null}
+          onSelectSubject={() => {
+            pushRoute({ screen: 'subject', subjectStep: 'path' });
+          }}
           onUpdateNotation={handleUpdateNotation}
           onStartFromZero={() => {
+            setLessonsUnlocked(true);
             pushRoute({
               screen: 'index',
               indexSubView: 'none',
@@ -472,7 +888,10 @@ export default function App() {
               openUnitRetestOnIndex: false,
             });
           }}
-          onStartQuickTest={() => pushRoute({ screen: 'quick-test' })}
+          onStartQuickTest={() => {
+            setQuickTestAnswers({});
+            pushRoute({ screen: 'quick-test', testQuestionIdx: 0 });
+          }}
         />
       )}
 
@@ -481,9 +900,20 @@ export default function App() {
           user={state.user}
           questions={QUICK_TEST_14_QUESTIONS}
           units={ALL_UNITS}
+          currentIdx={route.testQuestionIdx}
+          answers={quickTestAnswers}
+          onSelectAnswer={(questionId, optionIdx, nextIdx) => {
+            setQuickTestAnswers((prev) => ({ ...prev, [questionId]: optionIdx }));
+            if (nextIdx !== route.testQuestionIdx) {
+              pushRoute({ screen: 'quick-test', testQuestionIdx: nextIdx });
+            }
+          }}
           onFinishTest={handleFinishQuickTest}
           onCancel={() => {
-            navigateBackOrFallback((r) => r.screen === 'subject', { screen: 'subject' });
+            navigateBackOrFallback((r) => r.screen === 'subject', {
+              screen: 'subject',
+              subjectStep: 'path',
+            });
           }}
         />
       )}
@@ -591,6 +1021,15 @@ export default function App() {
           lesson={activeLesson}
           warmupLesson={warmupLesson}
           initialMode={route.lessonEntryMode}
+          phase={route.lessonPhase}
+          stationIdx={route.lessonStationIdx}
+          onStepChange={(nextPhase, nextStationIdx) => {
+            pushRoute({
+              screen: 'lesson',
+              lessonPhase: nextPhase,
+              lessonStationIdx: nextStationIdx,
+            });
+          }}
           onCompleteLesson={handleCompleteLesson}
           onBackToIndex={navigateBackToIndex}
         />
@@ -624,6 +1063,53 @@ export default function App() {
           onOpenVault={() => pushRoute({ screen: 'anchor-vault' })}
           onBackToIndex={navigateBackToIndex}
         />
+      )}
+
+      {showExitConfirmModal && (
+        <div
+          dir="rtl"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="exit-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          onClick={() => setShowExitConfirmModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-1.5 text-right">
+                <h2 id="exit-confirm-title" className="text-base font-bold text-slate-900 sm:text-lg">
+                  هل تريد الخروج النهائي؟ سوف تُحذف بياناتك
+                </h2>
+                <p className="text-sm leading-relaxed text-slate-600">
+                  في حال البقاء ستبقى جميع بياناتك وتقدّمك محفوظين كما هما.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={handleConfirmExit}
+                className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700 transition hover:bg-red-100 focus:outline-none focus:ring-2 focus:ring-red-400"
+              >
+                تأكيد الخروج
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowExitConfirmModal(false)}
+                className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                البقاء
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

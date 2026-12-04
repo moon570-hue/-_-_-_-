@@ -8,6 +8,9 @@ interface QuickTestScreenProps {
   user: UserProfile;
   questions: QuizQuestion[];
   units: UnitData[];
+  currentIdx?: number;
+  answers?: Record<string, number>;
+  onSelectAnswer?: (questionId: string, optionIdx: number, nextIdx: number) => void;
   onFinishTest: (summary: QuickTestSummary) => void;
   onCancel: () => void;
 }
@@ -16,23 +19,41 @@ export function QuickTestScreen({
   user,
   questions,
   units,
+  currentIdx: controlledIdx,
+  answers: controlledAnswers,
+  onSelectAnswer,
   onFinishTest,
   onCancel,
 }: QuickTestScreenProps) {
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [internalIdx, setInternalIdx] = useState(0);
+  const [internalAnswers, setInternalAnswers] = useState<Record<string, number>>({});
+  const rawIdx = controlledIdx !== undefined ? controlledIdx : internalIdx;
+  const currentIdx = Math.max(0, Math.min(questions.length - 1, rawIdx));
+  const answers = controlledAnswers !== undefined ? controlledAnswers : internalAnswers;
   const notation: NotationMode = user.notation;
 
   const q = questions[currentIdx];
+  const selectedForCurrent = answers[q.id];
   const progress = Math.round(((currentIdx + 1) / questions.length) * 100);
 
   function handleSelectOption(optionIdx: number) {
     const nextAnswers = { ...answers, [q.id]: optionIdx };
-    setAnswers(nextAnswers);
+    if (controlledAnswers === undefined) {
+      setInternalAnswers(nextAnswers);
+    }
 
     if (currentIdx + 1 < questions.length) {
-      setCurrentIdx((i) => i + 1);
+      const nextIdx = currentIdx + 1;
+      if (onSelectAnswer) {
+        onSelectAnswer(q.id, optionIdx, nextIdx);
+      }
+      if (controlledIdx === undefined) {
+        setInternalIdx(nextIdx);
+      }
     } else {
+      if (onSelectAnswer) {
+        onSelectAnswer(q.id, optionIdx, currentIdx);
+      }
       const summary = scoreQuickTest(nextAnswers, questions, units);
       onFinishTest(summary);
     }
@@ -57,17 +78,24 @@ export function QuickTestScreen({
         </h1>
 
         <div className="space-y-3">
-          {q.options.map((opt, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => handleSelectOption(idx)}
-              className="flex min-h-[52px] w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-right text-sm font-medium text-slate-900 hover:border-blue-600 hover:bg-blue-50 transition-colors"
-            >
-              <span>{formatMathText(opt, notation)}</span>
-              <ArrowLeft className="h-4 w-4 text-slate-400" />
-            </button>
-          ))}
+          {q.options.map((opt, idx) => {
+            const isSelected = selectedForCurrent === idx;
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => handleSelectOption(idx)}
+                className={`flex min-h-[52px] w-full items-center justify-between rounded-xl border px-4 py-3 text-right text-sm font-medium transition-colors cursor-pointer ${
+                  isSelected
+                    ? 'border-blue-600 bg-blue-50 text-blue-950 ring-2 ring-blue-600/20'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-900 hover:border-blue-600 hover:bg-blue-50'
+                }`}
+              >
+                <span>{formatMathText(opt, notation)}</span>
+                <ArrowLeft className={`h-4 w-4 ${isSelected ? 'text-blue-700' : 'text-slate-400'}`} />
+              </button>
+            );
+          })}
         </div>
       </section>
     </main>

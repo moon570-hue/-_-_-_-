@@ -26,6 +26,9 @@ interface LessonPlayerScreenProps {
   lesson: LessonData;
   warmupLesson: LessonData | null;
   initialMode: 'skip-gate' | 'lesson';
+  phase?: 'skip-gate' | 'warmup' | 'stations';
+  stationIdx?: number;
+  onStepChange?: (nextPhase: 'skip-gate' | 'warmup' | 'stations', nextStationIdx: number) => void;
   onCompleteLesson: (lessonId: number) => void;
   onBackToIndex: () => void;
 }
@@ -52,17 +55,21 @@ export function LessonPlayerScreen({
   lesson,
   warmupLesson,
   initialMode,
+  phase: controlledPhase,
+  stationIdx: controlledStationIdx,
+  onStepChange,
   onCompleteLesson,
   onBackToIndex,
 }: LessonPlayerScreenProps) {
   const notation = user.notation;
 
   // Phase: 'skip-gate' | 'warmup' | 'stations'
-  const [phase, setPhase] = useState<'skip-gate' | 'warmup' | 'stations'>(() => {
+  const [internalPhase, setInternalPhase] = useState<'skip-gate' | 'warmup' | 'stations'>(() => {
     if (initialMode === 'skip-gate') return 'skip-gate';
     if (warmupLesson) return 'warmup';
     return 'stations';
   });
+  const phase = controlledPhase !== undefined ? controlledPhase : internalPhase;
 
   // Skip Gate state
   const [skipIdx, setSkipIdx] = useState(0);
@@ -73,7 +80,24 @@ export function LessonPlayerScreen({
   const [warmupSelected, setWarmupSelected] = useState<number | null>(null);
 
   // Stations state (0..7)
-  const [stationIdx, setStationIdx] = useState(0);
+  const [internalStationIdx, setInternalStationIdx] = useState(0);
+  const stationIdx =
+    controlledStationIdx !== undefined
+      ? Math.max(0, Math.min(7, controlledStationIdx))
+      : internalStationIdx;
+
+  function updateLessonStep(nextPhase: 'skip-gate' | 'warmup' | 'stations', nextStationIdx: number) {
+    const clampedStation = Math.max(0, Math.min(7, nextStationIdx));
+    if (onStepChange) {
+      onStepChange(nextPhase, clampedStation);
+    }
+    if (controlledPhase === undefined) {
+      setInternalPhase(nextPhase);
+    }
+    if (controlledStationIdx === undefined) {
+      setInternalStationIdx(clampedStation);
+    }
+  }
   const [activeSymbolIdx, setActiveSymbolIdx] = useState<number | null>(null);
   const [dryRecallChoice, setDryRecallChoice] = useState<number | null>(null);
 
@@ -117,8 +141,7 @@ export function LessonPlayerScreen({
   }
 
   function enterStationsFromSkipOrWarmup() {
-    setPhase('stations');
-    setStationIdx(0);
+    updateLessonStep('stations', 0);
   }
 
   async function handleGenerateMoreExperiments() {
@@ -256,7 +279,7 @@ export function LessonPlayerScreen({
               type="button"
               onClick={() => {
                 if (warmupLesson) {
-                  setPhase('warmup');
+                  updateLessonStep('warmup', 0);
                 } else {
                   enterStationsFromSkipOrWarmup();
                 }
@@ -411,7 +434,7 @@ export function LessonPlayerScreen({
             type="button"
             role="tab"
             aria-selected={stationIdx === idx}
-            onClick={() => setStationIdx(idx)}
+            onClick={() => updateLessonStep('stations', idx)}
             className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 md:whitespace-normal md:text-center ${
               stationIdx === idx
                 ? 'bg-blue-700 text-white'
@@ -892,7 +915,7 @@ export function LessonPlayerScreen({
           <button
             type="button"
             disabled={stationIdx === 0}
-            onClick={() => setStationIdx((i) => Math.max(0, i - 1))}
+            onClick={() => updateLessonStep('stations', Math.max(0, stationIdx - 1))}
             className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
               stationIdx === 0
                 ? 'cursor-not-allowed text-slate-300'
@@ -906,7 +929,7 @@ export function LessonPlayerScreen({
           {stationIdx < 7 ? (
             <button
               type="button"
-              onClick={() => setStationIdx((i) => Math.min(7, i + 1))}
+              onClick={() => updateLessonStep('stations', Math.min(7, stationIdx + 1))}
               className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-6 py-2 text-sm font-bold text-white hover:bg-blue-800 transition-colors"
             >
               <span>المحطة التالية</span>
