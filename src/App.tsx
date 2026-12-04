@@ -200,6 +200,106 @@ export default function App() {
         quickTestSummary !== null ||
         LESSON_LOCKED_SCREENS.has(route.screen))
   );
+  const hasActivatedSentinelRef = useRef(false);
+
+  function isUserActivated(fromGesture = false): boolean {
+    if (typeof navigator === 'undefined') return false;
+    const ua = (
+      navigator as Navigator & {
+        userActivation?: { hasBeenActive?: boolean; isActive?: boolean };
+      }
+    ).userActivation;
+    if (ua) {
+      return Boolean(ua.hasBeenActive || ua.isActive);
+    }
+    return fromGesture;
+  }
+
+  function ensureGestureActivatedSentinel(fromGesture = false) {
+    if (hasActivatedSentinelRef.current || typeof window === 'undefined') return;
+    if (!isUserActivated(fromGesture)) return;
+
+    hasActivatedSentinelRef.current = true;
+    const current = routeRef.current;
+    const baseSeq = stackRef.current.nextSeq;
+    const freshSentinel = createRoute(
+      {
+        screen: 'onboarding',
+        onboardingStep: 'hero',
+        isExitSentinel: true,
+        expandedUnitId: current.expandedUnitId,
+      },
+      baseSeq
+    );
+
+    if (current.screen === 'onboarding') {
+      const freshCurrent = createRoute(
+        {
+          ...current,
+          isExitSentinel: false,
+          onboardingStep: clampOnboardingStep(current.onboardingStep, draftRef.current),
+        },
+        baseSeq + 1
+      );
+      stackRef.current = {
+        entries: [freshSentinel, freshCurrent],
+        cursor: 1,
+        nextSeq: baseSeq + 2,
+      };
+      routeRef.current = freshCurrent;
+      try {
+        window.history.replaceState(
+          freshSentinel,
+          '',
+          buildUrlWithRouteHash(window.location.href, freshSentinel)
+        );
+        window.history.pushState(
+          freshCurrent,
+          '',
+          buildUrlWithRouteHash(window.location.href, freshCurrent)
+        );
+      } catch {
+        // Ignore restricted history environments
+      }
+      return;
+    }
+
+    const onboardingBridge = createRoute(
+      {
+        screen: 'onboarding',
+        onboardingStep: hasUserRef.current ? 'ready' : 'hero',
+        isExitSentinel: false,
+        expandedUnitId: current.expandedUnitId,
+      },
+      baseSeq + 1
+    );
+    const freshCurrent = createRoute({ ...current, isExitSentinel: false }, baseSeq + 2);
+    stackRef.current = {
+      entries: [freshSentinel, onboardingBridge, freshCurrent],
+      cursor: 2,
+      nextSeq: baseSeq + 3,
+    };
+    routeRef.current = freshCurrent;
+    try {
+      window.history.replaceState(
+        freshSentinel,
+        '',
+        buildUrlWithRouteHash(window.location.href, freshSentinel)
+      );
+      window.history.pushState(
+        onboardingBridge,
+        '',
+        buildUrlWithRouteHash(window.location.href, onboardingBridge)
+      );
+      window.history.pushState(
+        freshCurrent,
+        '',
+        buildUrlWithRouteHash(window.location.href, freshCurrent)
+      );
+    } catch {
+      // Ignore restricted history environments
+    }
+  }
 
   useEffect(() => {
     try {
@@ -223,12 +323,42 @@ export default function App() {
     if (!showExitConfirmModal || typeof window === 'undefined') return;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        setShowExitConfirmModal(false);
+        handleStayOnPage1();
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showExitConfirmModal]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isUserActivated()) {
+      hasActivatedSentinelRef.current = true;
+      return;
+    }
+
+    function onFirstUserGesture() {
+      ensureGestureActivatedSentinel(true);
+      if (hasActivatedSentinelRef.current) {
+        window.removeEventListener('pointerdown', onFirstUserGesture, true);
+        window.removeEventListener('pointerup', onFirstUserGesture, true);
+        window.removeEventListener('click', onFirstUserGesture, true);
+        window.removeEventListener('keydown', onFirstUserGesture, true);
+      }
+    }
+
+    window.addEventListener('pointerdown', onFirstUserGesture, { capture: true, passive: true });
+    window.addEventListener('pointerup', onFirstUserGesture, { capture: true, passive: true });
+    window.addEventListener('click', onFirstUserGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', onFirstUserGesture, { capture: true, passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', onFirstUserGesture, true);
+      window.removeEventListener('pointerup', onFirstUserGesture, true);
+      window.removeEventListener('click', onFirstUserGesture, true);
+      window.removeEventListener('keydown', onFirstUserGesture, true);
+    };
+  }, []);
 
   // Ensure initial browser history entry is synced once on mount and listen for mobile hardware/gesture Back (popstate)
   useEffect(() => {
@@ -296,18 +426,18 @@ export default function App() {
           activeRoute.screen !== 'onboarding');
 
       if (poppedBackwardFromPage1) {
-        const existingSentinel = stackRef.current.entries.find((e) => e.isExitSentinel);
-        const sentinel =
-          existingSentinel ??
-          createRoute(
-            {
-              screen: 'onboarding',
-              onboardingStep: 'hero',
-              isExitSentinel: true,
-              expandedUnitId: prevRoute.expandedUnitId,
-            },
-            1
-          );
+        const sentinel = poppedToSentinel
+          ? activeRoute
+          : stackRef.current.entries.find((e) => e.isExitSentinel) ??
+            createRoute(
+              {
+                screen: 'onboarding',
+                onboardingStep: 'hero',
+                isExitSentinel: true,
+                expandedUnitId: prevRoute.expandedUnitId,
+              },
+              1
+            );
         const nextSeq = Math.max(stackRef.current.nextSeq, sentinel.seq + 1, prevRoute.seq + 1);
         const restoreRoute = createRoute(
           {
@@ -438,6 +568,7 @@ export default function App() {
   function pushRoute(
     nextPartial: Partial<Omit<AppHistoryRoute, 'appMarker' | 'seq'>> & { screen: AppScreen }
   ) {
+    ensureGestureActivatedSentinel(true);
     const { stack, route: nextRoute, changed } = pushRouteToStack(stackRef.current, nextPartial);
     if (!changed) return;
     const screenChanged = nextRoute.screen !== routeRef.current.screen;
@@ -460,6 +591,7 @@ export default function App() {
   function replaceRoute(
     nextPartial: Partial<Omit<AppHistoryRoute, 'appMarker' | 'seq'>> & { screen: AppScreen }
   ) {
+    ensureGestureActivatedSentinel(true);
     const { stack, route: nextRoute } = replaceRouteInStack(stackRef.current, nextPartial);
     const screenChanged = nextRoute.screen !== routeRef.current.screen;
     stackRef.current = stack;
@@ -536,6 +668,11 @@ export default function App() {
     pushRoute({ screen: 'subject', subjectStep: 'subject' });
   }
 
+  function handleStayOnPage1() {
+    setShowExitConfirmModal(false);
+    ensureGestureActivatedSentinel(true);
+  }
+
   function handleConfirmExit() {
     try {
       localStorage.removeItem(STORAGE_KEY);
@@ -556,6 +693,7 @@ export default function App() {
     draftRef.current = emptyDraft;
     hasTestResultsRef.current = false;
     canAccessLessonsRef.current = false;
+    hasActivatedSentinelRef.current = true;
 
     setState(emptyState);
     setOnboardingDraft(emptyDraft);
@@ -570,7 +708,8 @@ export default function App() {
         screen: 'onboarding',
         onboardingStep: 'hero',
         expandedUnitId: ALL_UNITS[0]?.id ?? 1,
-      })
+      }),
+      stackRef.current.nextSeq
     );
     stackRef.current = freshSeeded;
     const activeFresh = freshSeeded.entries[freshSeeded.cursor];
@@ -805,7 +944,10 @@ export default function App() {
                   : clampOnboardingStep(routeRef.current.onboardingStep, draftRef.current),
                 expandedUnitId: routeRef.current.expandedUnitId,
               });
-              const reseeded = createSeededInitialStack(onboardingRoute);
+              const reseeded = createSeededInitialStack(
+                onboardingRoute,
+                stackRef.current.nextSeq
+              );
               stackRef.current = reseeded;
               const activeOnboarding = reseeded.entries[reseeded.cursor];
               routeRef.current = activeOnboarding;
@@ -846,6 +988,7 @@ export default function App() {
           }
         }}
         onToggleNotation={handleToggleNotation}
+        onRequestExit={() => setShowExitConfirmModal(true)}
       />
 
       {screen === 'onboarding' && (
@@ -1072,7 +1215,7 @@ export default function App() {
           aria-modal="true"
           aria-labelledby="exit-confirm-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
-          onClick={() => setShowExitConfirmModal(false)}
+          onClick={handleStayOnPage1}
         >
           <div
             className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
@@ -1102,7 +1245,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setShowExitConfirmModal(false)}
+                onClick={handleStayOnPage1}
                 className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 البقاء

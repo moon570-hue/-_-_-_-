@@ -6,7 +6,6 @@ import {
   MAJOR_OPTIONS,
   MAJOR_PRACTICAL_APPLICATIONS,
   PRESET_GOALS,
-  WELCOME_INSPIRATION,
 } from '../data/constants';
 import { validateRealName } from '../utils/validation';
 import type { OnboardingHistoryStep } from '../utils/historyNavigation';
@@ -47,8 +46,9 @@ export function OnboardingScreen({
   const nameSectionRef = useRef<HTMLFormElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const majorSectionRef = useRef<HTMLDivElement>(null);
-  const majorButtonRef = useRef<HTMLButtonElement>(null);
+  const firstMajorCardRef = useRef<HTMLButtonElement>(null);
   const goalSectionRef = useRef<HTMLDivElement>(null);
+  const goalButtonRef = useRef<HTMLButtonElement>(null);
   const readySectionRef = useRef<HTMLDivElement>(null);
   const customGoalInputRef = useRef<HTMLInputElement>(null);
   const nameConfirmTimerRef = useRef<number | null>(null);
@@ -56,6 +56,8 @@ export function OnboardingScreen({
   const nameHighlightTimerRef = useRef<number | null>(null);
   const majorFocusTimerRef = useRef<number | null>(null);
   const majorHighlightTimerRef = useRef<number | null>(null);
+  const goalHighlightTimerRef = useRef<number | null>(null);
+  const goalScrollTimerRef = useRef<number | null>(null);
   const lastPopScrollTokenRef = useRef(popScrollToken);
 
   const [internalFormOpen, setInternalFormOpen] = useState(
@@ -97,11 +99,11 @@ export function OnboardingScreen({
   const [highlightName, setHighlightName] = useState(false);
   const [namePrerequisiteWarning, setNamePrerequisiteWarning] = useState(false);
 
-  const [majorOpen, setMajorOpen] = useState(false);
   const [highlightMajor, setHighlightMajor] = useState(false);
   const [majorPrerequisiteWarning, setMajorPrerequisiteWarning] = useState(false);
 
   const [goalOpen, setGoalOpen] = useState(false);
+  const [highlightGoal, setHighlightGoal] = useState(false);
 
   const isNameConfirmed = Boolean(confirmedName);
   const selectedMajorOption = MAJOR_OPTIONS.find((m) => m.label === selectedMajor) ?? null;
@@ -125,6 +127,10 @@ export function OnboardingScreen({
       window.clearTimeout(majorFocusTimerRef.current);
       majorFocusTimerRef.current = null;
     }
+    if (goalScrollTimerRef.current !== null) {
+      window.clearTimeout(goalScrollTimerRef.current);
+      goalScrollTimerRef.current = null;
+    }
   }
 
   function clearNameHighlight() {
@@ -135,9 +141,21 @@ export function OnboardingScreen({
     setHighlightName(false);
   }
 
+  function clearGoalHighlight() {
+    if (goalHighlightTimerRef.current !== null) {
+      window.clearTimeout(goalHighlightTimerRef.current);
+      goalHighlightTimerRef.current = null;
+    }
+    if (goalScrollTimerRef.current !== null) {
+      window.clearTimeout(goalScrollTimerRef.current);
+      goalScrollTimerRef.current = null;
+    }
+    setHighlightGoal(false);
+  }
+
   function triggerNameHighlight() {
-    setMajorOpen(false);
     setGoalOpen(false);
+    clearGoalHighlight();
 
     if (nameHighlightTimerRef.current !== null) {
       window.clearTimeout(nameHighlightTimerRef.current);
@@ -165,6 +183,7 @@ export function OnboardingScreen({
     clearPendingNameConfirmTimer();
     clearMajorHighlight();
     clearNameHighlight();
+    clearGoalHighlight();
     setNamePrerequisiteWarning(false);
     const res = validateRealName(nameInput);
     if (!res.valid) {
@@ -207,12 +226,6 @@ export function OnboardingScreen({
   }
 
   useEffect(() => {
-    if (!isNameConfirmed && majorOpen) {
-      setMajorOpen(false);
-    }
-  }, [isNameConfirmed, majorOpen]);
-
-  useEffect(() => {
     if (!isMajorSelected && goalOpen) {
       setGoalOpen(false);
     }
@@ -225,7 +238,7 @@ export function OnboardingScreen({
     clearPendingNameConfirmTimer();
     clearMajorHighlight();
     clearNameHighlight();
-    setMajorOpen(false);
+    clearGoalHighlight();
     setGoalOpen(false);
 
     if (historyStep === 'hero') {
@@ -240,7 +253,7 @@ export function OnboardingScreen({
           block: 'center',
         });
       } else if (historyStep === 'major') {
-        (majorSectionRef.current ?? majorButtonRef.current)?.scrollIntoView({
+        (majorSectionRef.current ?? firstMajorCardRef.current)?.scrollIntoView({
           behavior: 'smooth',
           block: 'center',
         });
@@ -258,6 +271,105 @@ export function OnboardingScreen({
     }, 90);
   }, [popScrollToken, historyStep]);
 
+  const handleScrollToFormRef = useRef(handleScrollToForm);
+  handleScrollToFormRef.current = handleScrollToForm;
+
+  useEffect(() => {
+    if (isFormOpen || typeof window === 'undefined') return;
+
+    let touchStart: { x: number; y: number; scrollY: number; time: number } | null = null;
+    let wheelDeltaAccum = 0;
+    let wheelResetTimer: number | null = null;
+
+    function onTouchStart(e: TouchEvent) {
+      if (e.touches.length !== 1) {
+        touchStart = null;
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('header, [role="dialog"], input, textarea, select')) {
+        touchStart = null;
+        return;
+      }
+      const t = e.touches[0];
+      touchStart = {
+        x: t.clientX,
+        y: t.clientY,
+        scrollY: window.scrollY,
+        time: Date.now(),
+      };
+    }
+
+    function onTouchEnd(e: TouchEvent) {
+      if (!touchStart || e.changedTouches.length === 0) {
+        touchStart = null;
+        return;
+      }
+      const t = e.changedTouches[0];
+      const dx = Math.abs(t.clientX - touchStart.x);
+      const dy = touchStart.y - t.clientY;
+      const scrolledDown = Math.max(0, window.scrollY - touchStart.scrollY);
+      const effectiveUp = dy + scrolledDown;
+      const elapsed = Date.now() - touchStart.time;
+      touchStart = null;
+
+      if (effectiveUp >= 40 && effectiveUp > dx * 1.15 && elapsed <= 1000) {
+        handleScrollToFormRef.current();
+      }
+    }
+
+    function onTouchCancel() {
+      touchStart = null;
+    }
+
+    function onWheel(e: WheelEvent) {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('header, [role="dialog"]')) return;
+      if (e.deltaY <= 0) {
+        wheelDeltaAccum = 0;
+        return;
+      }
+      const atOrNearBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 28;
+      if (!atOrNearBottom) {
+        wheelDeltaAccum = 0;
+        return;
+      }
+      wheelDeltaAccum += e.deltaY;
+      if (wheelResetTimer !== null) {
+        window.clearTimeout(wheelResetTimer);
+      }
+      wheelResetTimer = window.setTimeout(() => {
+        wheelDeltaAccum = 0;
+        wheelResetTimer = null;
+      }, 280);
+
+      if (wheelDeltaAccum >= 45) {
+        wheelDeltaAccum = 0;
+        if (wheelResetTimer !== null) {
+          window.clearTimeout(wheelResetTimer);
+          wheelResetTimer = null;
+        }
+        handleScrollToFormRef.current();
+      }
+    }
+
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    window.addEventListener('wheel', onWheel, { passive: true });
+
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchCancel);
+      window.removeEventListener('wheel', onWheel);
+      if (wheelResetTimer !== null) {
+        window.clearTimeout(wheelResetTimer);
+      }
+    };
+  }, [isFormOpen]);
+
   useEffect(() => {
     return () => {
       clearPendingNameConfirmTimer();
@@ -266,6 +378,12 @@ export function OnboardingScreen({
       }
       if (majorHighlightTimerRef.current !== null) {
         window.clearTimeout(majorHighlightTimerRef.current);
+      }
+      if (goalHighlightTimerRef.current !== null) {
+        window.clearTimeout(goalHighlightTimerRef.current);
+      }
+      if (goalScrollTimerRef.current !== null) {
+        window.clearTimeout(goalScrollTimerRef.current);
       }
     };
   }, []);
@@ -280,6 +398,7 @@ export function OnboardingScreen({
 
   function handleRevealMajorField() {
     setGoalOpen(false);
+    clearGoalHighlight();
 
     if (majorHighlightTimerRef.current !== null) {
       window.clearTimeout(majorHighlightTimerRef.current);
@@ -290,17 +409,43 @@ export function OnboardingScreen({
       majorHighlightTimerRef.current = null;
     }, 3200);
 
-    const target = majorSectionRef.current ?? majorButtonRef.current;
+    const target = majorSectionRef.current ?? firstMajorCardRef.current;
     target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
     majorFocusTimerRef.current = window.setTimeout(() => {
       majorFocusTimerRef.current = null;
-      majorButtonRef.current?.focus({ preventScroll: true });
+      firstMajorCardRef.current?.focus({ preventScroll: true });
     }, 320);
   }
 
+  function triggerGoalHighlight(shouldScroll: boolean) {
+    if (goalHighlightTimerRef.current !== null) {
+      window.clearTimeout(goalHighlightTimerRef.current);
+    }
+    if (goalScrollTimerRef.current !== null) {
+      window.clearTimeout(goalScrollTimerRef.current);
+      goalScrollTimerRef.current = null;
+    }
+    setHighlightGoal(true);
+    goalHighlightTimerRef.current = window.setTimeout(() => {
+      setHighlightGoal(false);
+      goalHighlightTimerRef.current = null;
+    }, 3200);
+
+    if (shouldScroll) {
+      goalScrollTimerRef.current = window.setTimeout(() => {
+        goalScrollTimerRef.current = null;
+        goalSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 150);
+    }
+  }
+
   return (
-    <main className="mx-auto max-w-6xl px-3.5 py-6 sm:px-6 sm:py-8 lg:py-10 space-y-8">
+    <main
+      className={`mx-auto max-w-6xl px-3.5 pt-6 sm:px-6 sm:pt-8 lg:pt-10 space-y-8 ${
+        isFormOpen ? 'pb-[42vh] sm:pb-64' : 'pb-6 sm:pb-8 lg:pb-10'
+      }`}
+    >
       {/* Hero Section: Centered vertical flow (1. Text block -> 2. Engineering illustration -> 3. Action button) */}
       <section dir="rtl" className="mx-auto flex max-w-3xl flex-col items-center text-center space-y-4 sm:space-y-6">
         {/* 1. Arabic Hero Text Block */}
@@ -308,11 +453,11 @@ export function OnboardingScreen({
           <p className="text-xs font-semibold text-blue-700 sm:text-sm">
             لطلاب الهندسة والتقنية
           </p>
-          <h1 className="font-display whitespace-nowrap text-[clamp(0.875rem,4.05vw,1.35rem)] font-bold leading-tight text-slate-900 sm:text-[1.65rem] md:text-3xl lg:text-[2.1rem]">
-            الدكتور يشرح… وأنت تحاول تذكّر الأساسيات؟
+          <h1 className="font-display whitespace-nowrap text-[clamp(0.8rem,3.75vw,1.3rem)] font-bold leading-tight text-slate-900 sm:text-[1.6rem] md:text-3xl lg:text-[2.05rem]">
+            الدكتور يشرح… بينما أنت تحاول تذكّر الأساسيات؟
           </h1>
           <p className="mx-auto max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">
-            أحيانًا تعتمد فكرة المحاضرة على أساس رياضي أو فيزيائي نسيته من المدرسة. وبدل التشتت بين الكتب والفيديوهات، راجع المفاهيم التي تحتاجها وحلّ تمارينها في مكان واحد.
+            معظم أفكار المحاضرات تعتمد على أساس رياضي أو فيزيائي نسيته من المدرسة. وبدل التشتت بين الكتب والفيديوهات، تقدم لك مسـار المفاهيم التي تحتاجها وتمارينها في مكان واحد
           </p>
         </div>
 
@@ -597,122 +742,115 @@ export function OnboardingScreen({
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
                 className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-1.5"
               >
-                <div className="flex items-center gap-2 text-base font-bold text-emerald-950">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0" />
-                  <span>أهلاً وسهلاً بك يا {confirmedName}</span>
+                <div className="flex items-start gap-2.5 text-[15px] sm:text-base font-bold leading-relaxed text-emerald-950">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-700 shrink-0" />
+                  <span>
+                    أهلاً بك يا{' '}
+                    <strong className="box-decoration-clone rounded-md bg-amber-100/85 px-1.5 py-0.5 font-bold text-amber-800">
+                      {confirmedName}
+                    </strong>{' '}
+                    في مسار! ✨
+                  </span>
                 </div>
-                <p className="text-sm leading-relaxed text-emerald-900">{WELCOME_INSPIRATION}</p>
+                <p className="text-sm leading-relaxed text-emerald-900">
+                  اختر تخصصك الآن لنخصص لك تجربتك.
+                </p>
               </motion.div>
             )}
           </AnimatePresence>
 
-          {/* Step 2: Strict Major Dropdown (locked until valid name is confirmed) */}
+          {/* Step 2: Strict Major Grid of Rectangular Cards/Tiles (locked until valid name is confirmed) */}
           <div
             ref={majorSectionRef}
-            className={`space-y-2 rounded-2xl border p-3.5 -mx-3.5 transition-all duration-500 ${
+            className={`space-y-3 rounded-2xl border p-3.5 -mx-3.5 transition-all duration-500 ${
               highlightMajor
                 ? 'border-blue-500 bg-blue-50/70 ring-4 ring-blue-500/20 shadow-sm'
                 : 'border-transparent bg-transparent ring-0'
             }`}
           >
-            <span
-              className={`block text-sm font-semibold transition-colors ${
-                isNameConfirmed ? 'text-slate-900' : 'text-slate-400'
-              }`}
-            >
-              ٢. اختر تخصصك الجامعي
-            </span>
-            <button
-              ref={majorButtonRef}
-              type="button"
-              aria-disabled={!isNameConfirmed}
-              aria-expanded={isNameConfirmed && majorOpen}
-              onClick={() => {
-                if (!isNameConfirmed) {
-                  setMajorOpen(false);
-                  setGoalOpen(false);
-                  setNamePrerequisiteWarning(true);
-                  triggerNameHighlight();
-                  return;
-                }
-                setNamePrerequisiteWarning(false);
-                setMajorOpen((o) => !o);
-                setGoalOpen(false);
-                if (highlightMajor) clearMajorHighlight();
-                if (majorPrerequisiteWarning) setMajorPrerequisiteWarning(false);
-              }}
-              className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-4 py-2.5 text-sm font-medium transition-all ${
-                !isNameConfirmed
-                  ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
-                  : highlightMajor
-                    ? 'border-blue-500 bg-white text-slate-800 hover:bg-slate-50 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 cursor-pointer'
-                    : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 cursor-pointer'
-              }`}
-            >
-              {!isNameConfirmed ? (
-                <span>أكد اسمك أولاً لاختيار التخصص</span>
-              ) : selectedMajorOption ? (
-                <span className="flex items-center gap-2">
-                  <span aria-hidden="true" className="text-base leading-none">
-                    {selectedMajorOption.icon}
-                  </span>
-                  <span>{selectedMajorOption.label}</span>
+            <div className="flex items-center justify-between gap-2">
+              <span
+                className={`block text-sm font-semibold transition-colors ${
+                  isNameConfirmed ? 'text-slate-900' : 'text-slate-400'
+                }`}
+              >
+                ٢. اختر تخصصك الجامعي
+              </span>
+              {!isNameConfirmed && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-400">
+                  <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>أكد اسمك أولاً</span>
                 </span>
-              ) : (
-                <span className="text-slate-500">اختر تخصصك الجامعي</span>
               )}
-              {isNameConfirmed ? (
-                <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform ${majorOpen ? 'rotate-180' : ''}`} />
-              ) : (
-                <Lock className="h-4 w-4 text-slate-400 shrink-0" />
-              )}
-            </button>
+            </div>
+
+            <div
+              role="group"
+              aria-label="التخصصات الجامعية"
+              className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4"
+            >
+              {MAJOR_OPTIONS.map((m, idx) => {
+                const isSelected = isNameConfirmed && selectedMajor === m.label;
+                return (
+                  <button
+                    key={m.label}
+                    ref={idx === 0 ? firstMajorCardRef : undefined}
+                    type="button"
+                    aria-disabled={!isNameConfirmed}
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      if (!isNameConfirmed) {
+                        setGoalOpen(false);
+                        setNamePrerequisiteWarning(true);
+                        triggerNameHighlight();
+                        return;
+                      }
+                      setNamePrerequisiteWarning(false);
+                      updateDraft({ selectedMajor: m.label });
+                      clearMajorHighlight();
+                      setMajorPrerequisiteWarning(false);
+                      const hasValidGoal = effectiveGoal.length >= 3;
+                      onHistoryStepChange?.(hasValidGoal ? 'ready' : 'goal');
+                      triggerGoalHighlight(!hasValidGoal);
+                    }}
+                    className={`flex min-h-[56px] sm:min-h-[60px] items-center justify-between gap-1.5 sm:gap-2 rounded-xl border px-2.5 py-2.5 sm:px-3 text-right transition-all ${
+                      !isNameConfirmed
+                        ? 'border-slate-200 bg-slate-100/80 text-slate-400 cursor-not-allowed'
+                        : isSelected
+                          ? 'border-blue-600 bg-blue-50/90 text-blue-950 ring-2 ring-blue-600/25 shadow-sm cursor-pointer active:scale-[0.98]'
+                          : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300 hover:bg-slate-50/80 cursor-pointer active:scale-[0.98]'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-sm sm:text-base leading-none ${
+                          !isNameConfirmed
+                            ? 'bg-slate-200/70 opacity-65 grayscale'
+                            : isSelected
+                              ? 'bg-white shadow-xs'
+                              : 'bg-slate-100'
+                        }`}
+                      >
+                        {m.icon}
+                      </span>
+                      <span className="min-w-0 text-[12px] sm:text-[13px] font-bold leading-snug">
+                        {m.label}
+                      </span>
+                    </span>
+                    {isSelected && (
+                      <CheckCircle2 className="h-4 w-4 text-blue-700 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
 
             {namePrerequisiteWarning && !isNameConfirmed && (
               <p role="alert" className="text-xs font-medium text-blue-700">
                 يرجى إدخال وتأكيد اسمك أولاً قبل اختيار التخصص.
               </p>
             )}
-
-            <AnimatePresence initial={false}>
-              {isNameConfirmed && majorOpen && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                  className="overflow-hidden"
-                >
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                      {MAJOR_OPTIONS.map((m) => (
-                        <button
-                          key={m.label}
-                          type="button"
-                          onClick={() => {
-                            updateDraft({ selectedMajor: m.label });
-                            setMajorOpen(false);
-                            clearMajorHighlight();
-                            setMajorPrerequisiteWarning(false);
-                            onHistoryStepChange?.('goal');
-                          }}
-                          className={`flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-right text-xs font-medium transition-colors ${
-                            selectedMajor === m.label
-                              ? 'bg-blue-700 text-white'
-                              : 'bg-white text-slate-800 hover:bg-blue-50'
-                          }`}
-                        >
-                          <span aria-hidden="true" className="text-base leading-none shrink-0">
-                            {m.icon}
-                          </span>
-                          <span>{m.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
           </div>
 
           {/* Goal Guidance Message: dynamically pops in once a valid major is selected */}
@@ -728,7 +866,10 @@ export function OnboardingScreen({
                 <div className="flex items-start gap-2.5 text-sm font-medium leading-relaxed text-blue-950">
                   <CheckCircle2 className="mt-0.5 h-5 w-5 text-blue-700 shrink-0" />
                   <p>
-                    أهلا وسهلا يا مهندس/ ـة {confirmedName}، اكتب الآن هدفك من التعلم؛ فهدفك هو الدافع الذي يساعدك على إكمال رحلتك بثبات.
+                    <strong className="font-bold text-amber-700">
+                      ✦ ممتاز يا مهندس/ـة {confirmedName}
+                    </strong>{' '}
+                    اكتب الآن هدفك من التعلم؛ فهدفك هو الدافع الذي يساعدك على إكمال رحلتك
                   </p>
                 </div>
               </motion.div>
@@ -736,7 +877,14 @@ export function OnboardingScreen({
           </AnimatePresence>
 
           {/* Step 3: Goal Dropdown + Custom Goal (locked until major is selected) */}
-          <div ref={goalSectionRef} className="space-y-2">
+          <div
+            ref={goalSectionRef}
+            className={`space-y-2 rounded-2xl border p-3.5 -mx-3.5 transition-all duration-500 ${
+              highlightGoal
+                ? 'border-blue-500 bg-blue-50/70 ring-4 ring-blue-500/20 shadow-sm'
+                : 'border-transparent bg-transparent ring-0'
+            }`}
+          >
             <span
               className={`block text-sm font-semibold transition-colors ${
                 isMajorSelected ? 'text-slate-900' : 'text-slate-400'
@@ -745,6 +893,7 @@ export function OnboardingScreen({
               ٣. أدخل هدفك من هذه المراجعة
             </span>
             <button
+              ref={goalButtonRef}
               type="button"
               aria-disabled={!isMajorSelected}
               aria-expanded={isMajorSelected && goalOpen}
@@ -762,13 +911,15 @@ export function OnboardingScreen({
                   return;
                 }
                 setMajorPrerequisiteWarning(false);
+                if (highlightGoal) clearGoalHighlight();
                 setGoalOpen((o) => !o);
-                setMajorOpen(false);
               }}
               className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-4 py-2.5 text-sm font-medium transition-all ${
-                isMajorSelected
-                  ? 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer'
-                  : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                !isMajorSelected
+                  ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                  : highlightGoal
+                    ? 'border-blue-500 bg-white text-slate-800 hover:bg-slate-50 ring-2 ring-blue-500/20 cursor-pointer'
+                    : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer'
               }`}
             >
               <span>

@@ -64,9 +64,9 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
     {
       id: 'mechatronics-1',
       segments: [
-        { text: 'حركة الذراع الروبوتية في المستوى (س، ص) تُحسب بـ ' },
+        { text: 'حركة الذراع الروبوتية وتوجيهها تُحسب بـ ' },
         { text: 'الدوال المثلثية', highlight: true },
-        { text: ' لتحديد زوايا المفاصل بدقة.' },
+        { text: ' لضبط زوايا المفاصل بدقة.' },
       ],
     },
     {
@@ -98,7 +98,7 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
     {
       id: 'arch-2',
       segments: [
-        { text: 'تخطيط الفراغات والكتل المعمارية يُحسب بـ ' },
+        { text: 'تخطيط الفراغات والكتل المعمارية يعتمد على ' },
         { text: 'الهندسة الأساسية', highlight: true },
         { text: ' لاستثمار المساحات والأحجام بكفاءة.' },
       ],
@@ -108,7 +108,7 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
       segments: [
         { text: 'إضاءة الفراغات الطبيعية تُحسب بـ ' },
         { text: 'الدوال المثلثية', highlight: true },
-        { text: ' لزوايا سقوط الشمس.' },
+        { text: ' لضبط زوايا سقوط الشمس.' },
       ],
     },
   ],
@@ -118,13 +118,13 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
       segments: [
         { text: 'تحمّل الجسور والأعمدة للأحمال يعتمد على ' },
         { text: 'تحليل القوى والمتجهات', highlight: true },
-        { text: ' لحساب ردود الأفعال في المستوى (س، ص).' },
+        { text: ' لحساب ردود الأفعال بأمان.' },
       ],
     },
     {
       id: 'civil-2',
       segments: [
-        { text: 'تقدير كميات الخرسانة والحديد يُحسب بـ ' },
+        { text: 'حصر كميات الخرسانة والحديد يُحسب بـ ' },
         { text: 'الهندسة المستوية والمجسمات', highlight: true },
         { text: ' لضبط مساحات المقاطع وحجوم الأساسات.' },
       ],
@@ -134,7 +134,7 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
       segments: [
         { text: 'تصميم ميول الطرق وقنوات المياه يستند إلى ' },
         { text: 'المعادلات التربيعية والميل', highlight: true },
-        { text: ' لتمثيل انحناء الجوائز بدقة.' },
+        { text: ' لضبط الانحدار وتصريف المياه بدقة.' },
       ],
     },
   ],
@@ -150,17 +150,17 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
     {
       id: 'mech-2',
       segments: [
-        { text: 'ضبط السرعة والتسارع اللحظي للأجزاء المتحركة يُحسب بـ ' },
+        { text: 'حركة المكابس والأجزاء الدوارة تُحسب بـ ' },
         { text: 'التفاضل ومعدل التغير', highlight: true },
-        { text: ' لتحسين كفاءة التشغيل.' },
+        { text: ' لضبط السرعة والتسارع اللحظي.' },
       ],
     },
     {
       id: 'mech-3',
       segments: [
-        { text: 'ضغط السوائل على المكابس والأسطوانات يستند إلى ' },
+        { text: 'ضغط السوائل على الأسطوانات يستند إلى ' },
         { text: 'الهندسة والدوال المثلثية', highlight: true },
-        { text: ' لحساب مساحات المقاطع وتفكيك القوى.' },
+        { text: ' لحساب المساحات وتفكيك القوى.' },
       ],
     },
   ],
@@ -186,7 +186,7 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
       segments: [
         { text: 'تصميم الصمامات ومضخات الدم يستند إلى ' },
         { text: 'ميكانيكا الموائع والنسب', highlight: true },
-        { text: ' لتنظيم التدفق والضغط داخل الشرايين بأمان.' },
+        { text: ' لتنظيم التدفق والضغط بأمان.' },
       ],
     },
   ],
@@ -202,7 +202,7 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
     {
       id: 'elec-2',
       segments: [
-        { text: 'حساب القدرة في المحولات والمحركات يُحسب بـ ' },
+        { text: 'القدرة في المحولات والمحركات تُحسب بـ ' },
         { text: 'الدوال المثلثية والموجات الجيبية', highlight: true },
         { text: ' لضبط زاوية الطور في التيار المتردد.' },
       ],
@@ -210,7 +210,7 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
     {
       id: 'elec-3',
       segments: [
-        { text: 'قياس كسب الإشارة وشحن المكثفات يستند إلى ' },
+        { text: 'تحليل شحن المكثفات وكسب الإشارة يستند إلى ' },
         { text: 'الأسس واللوغاريتمات', highlight: true },
         { text: ' لتحسين أداء دوائر الاتصالات.' },
       ],
@@ -221,16 +221,16 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
       id: 'renew-1',
       segments: [
         { text: 'توجيه الألواح الشمسية نحو الإشعاع الأمثل يُحسب بـ ' },
-        { text: 'حساب المثلثات وزوايا السقوط', highlight: true },
+        { text: 'الدوال المثلثية وزوايا السقوط', highlight: true },
         { text: ' لتعظيم الطاقة المولدة.' },
       ],
     },
     {
       id: 'renew-2',
       segments: [
-        { text: 'إنتاج الطاقة من توربينات الرياح يعتمد على ' },
+        { text: 'تقدير طاقة توربينات الرياح يعتمد على ' },
         { text: 'المساحات والقدرة الفيزيائية', highlight: true },
-        { text: ' لربط مساحة الشفرات بسرعة الرياح.' },
+        { text: ' لربط طول الشفرات بسرعة الرياح.' },
       ],
     },
     {
@@ -248,21 +248,21 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
       segments: [
         { text: 'تمثيل البيانات وسعات التخزين يعتمد على ' },
         { text: 'الأسس والأنظمة العددية', highlight: true },
-        { text: ' لقياس سرعات النقل بقوى الأساس ٢.' },
+        { text: ' لحساب السعات وسرعات النقل.' },
       ],
     },
     {
       id: 'it-2',
       segments: [
-        { text: 'تسريع البحث في قواعد البيانات الضخمة يُحسب بـ ' },
+        { text: 'تسريع البحث في قواعد البيانات الضخمة يعتمد على ' },
         { text: 'اللوغاريتمات وتحليل الأداء', highlight: true },
-        { text: ' لضمان استقرار الخوارزميات.' },
+        { text: ' لضمان استقرار الأنظمة.' },
       ],
     },
     {
       id: 'it-3',
       segments: [
-        { text: 'مراقبة زمن الاستجابة وتوافر الخوادم يستند إلى ' },
+        { text: 'قياس زمن الاستجابة وتوافر الخوادم يستند إلى ' },
         { text: 'النسب المئوية ومعدلات التغير', highlight: true },
         { text: ' لتحسين كفاءة الشبكات السحابية.' },
       ],
@@ -272,7 +272,7 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
     {
       id: 'cyber-1',
       segments: [
-        { text: 'تشفير البيانات وتوليد التوقيعات الرقمية يعتمد على ' },
+        { text: 'تشفير البيانات والتوقيعات الرقمية يعتمد على ' },
         { text: 'الأسس والحساب المعياري', highlight: true },
         { text: ' لحماية المعلومات أثناء النقل.' },
       ],
@@ -280,7 +280,7 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
     {
       id: 'cyber-2',
       segments: [
-        { text: 'قياس متانة كلمات المرور ومفاتيح الحماية يُحسب بـ ' },
+        { text: 'متانة كلمات المرور ومفاتيح الحماية تُقاس بـ ' },
         { text: 'الاحتمالات واللوغاريتمات', highlight: true },
         { text: ' لمقاومة هجمات التخمين.' },
       ],
@@ -288,9 +288,9 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
     {
       id: 'cyber-3',
       segments: [
-        { text: 'رصد الشذوذ في حركة الشبكة يستند إلى ' },
+        { text: 'رصد السلوك غير الطبيعي في الشبكة يستند إلى ' },
         { text: 'النسب وتحليل الإشارات', highlight: true },
-        { text: ' لاكتشاف هجمات الاختراق مبكراً.' },
+        { text: ' لاكتشاف الاختراقات مبكراً.' },
       ],
     },
   ],
@@ -306,7 +306,7 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
     {
       id: 'ai-2',
       segments: [
-        { text: 'تحديث أوزان النماذج وتقليل الخطأ يُحسب بـ ' },
+        { text: 'تقليل أخطاء النماذج وتحديث أوزانها يُحسب بـ ' },
         { text: 'التفاضل ومعدل التغير', highlight: true },
         { text: ' للوصول إلى أعلى دقة تنبؤ.' },
       ],
@@ -314,7 +314,7 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
     {
       id: 'ai-3',
       segments: [
-        { text: 'تصنيف البيانات يعتمد على ' },
+        { text: 'تصنيف البيانات وبناء التوقعات يعتمد على ' },
         { text: 'الاحتمالات والإحصاء', highlight: true },
         { text: ' لاتخاذ قرارات دقيقة.' },
       ],
@@ -324,25 +324,25 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
     {
       id: 'cs-1',
       segments: [
-        { text: 'تقييم كفاءة الخوارزميات وهياكل البيانات يعتمد على ' },
+        { text: 'تقييم سرعة الخوارزميات وهياكل البيانات يعتمد على ' },
         { text: 'الدوال واللوغاريتمات', highlight: true },
-        { text: ' لتقليل الزمن اللازم للبحث والفرز.' },
+        { text: ' لتقليل زمن البحث والفرز.' },
       ],
     },
     {
       id: 'cs-2',
       segments: [
-        { text: 'تدوير المجسمات وحساب الإضاءة في الرسوميات يُحسب بـ ' },
+        { text: 'تدوير المجسمات وإضاءة الرسوميات ثلاثية الأبعاد يُحسب بـ ' },
         { text: 'الهندسة التحليلية والمثلثات', highlight: true },
-        { text: ' لضبط الحركة في الفضاء (س، ص).' },
+        { text: ' لضبط الإحداثيات والحركة.' },
       ],
     },
     {
       id: 'cs-3',
       segments: [
-        { text: 'بناء الدوائر الرقمية والخوارزميات العودية يستند إلى ' },
+        { text: 'بناء الدوائر الرقمية والخوارزميات يستند إلى ' },
         { text: 'الأسس والمنطق الرياضي', highlight: true },
-        { text: ' لفهم حدود المعالجة والحوسبة.' },
+        { text: ' لفهم آلية عمل المعالجات.' },
       ],
     },
   ],

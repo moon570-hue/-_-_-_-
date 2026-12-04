@@ -1,3 +1,4 @@
+import { LogOut } from 'lucide-react';
 import type { AppScreen, UserProfile } from '../types';
 import { toArabicDigits } from '../utils/notation';
 
@@ -11,6 +12,7 @@ interface TopBarProps {
   canAccessLessons: boolean;
   onNavigate: (screen: AppScreen) => void;
   onToggleNotation: () => void;
+  onRequestExit?: () => void;
 }
 
 export function TopBar({
@@ -23,6 +25,7 @@ export function TopBar({
   canAccessLessons,
   onNavigate,
   onToggleNotation,
+  onRequestExit,
 }: TopBarProps) {
   const showControls = user !== null && currentScreen !== 'onboarding';
 
@@ -139,6 +142,18 @@ export function TopBar({
               {user.notation === 'EN' ? 'الرموز: x, y · 1, 2' : 'الرموز: س، ص · ١، ٢'}
             </button>
           </div>
+        )}
+
+        {currentScreen === 'onboarding' && onRequestExit && (
+          <button
+            type="button"
+            onClick={onRequestExit}
+            className="inline-flex min-h-[34px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold text-slate-700 hover:border-red-200 hover:bg-red-50 hover:text-red-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            aria-label="خروج من المسار"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>خروج</span>
+          </button>
         )}
       </div>
     </header>

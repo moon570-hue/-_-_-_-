@@ -110,7 +110,10 @@ export function createHistoryStackState(initialRoute: AppHistoryRoute): HistoryS
   };
 }
 
-export function createSeededInitialStack(initialRoute: AppHistoryRoute): HistoryStackState {
+export function createSeededInitialStack(
+  initialRoute: AppHistoryRoute,
+  startSeq = 1
+): HistoryStackState {
   const sentinel = createRoute(
     {
       screen: 'onboarding',
@@ -118,7 +121,7 @@ export function createSeededInitialStack(initialRoute: AppHistoryRoute): History
       isExitSentinel: true,
       expandedUnitId: initialRoute.expandedUnitId,
     },
-    1
+    startSeq
   );
 
   if (initialRoute.screen === 'index') {
@@ -129,21 +132,21 @@ export function createSeededInitialStack(initialRoute: AppHistoryRoute): History
         isExitSentinel: false,
         expandedUnitId: initialRoute.expandedUnitId,
       },
-      2
+      startSeq + 1
     );
-    const indexEntry = createRoute({ ...initialRoute, isExitSentinel: false }, 3);
+    const indexEntry = createRoute({ ...initialRoute, isExitSentinel: false }, startSeq + 2);
     return {
       entries: [sentinel, onboardingEntry, indexEntry],
       cursor: 2,
-      nextSeq: 4,
+      nextSeq: startSeq + 3,
     };
   }
 
-  const activeEntry = createRoute({ ...initialRoute, isExitSentinel: false }, 2);
+  const activeEntry = createRoute({ ...initialRoute, isExitSentinel: false }, startSeq + 1);
   return {
     entries: [sentinel, activeEntry],
     cursor: 1,
-    nextSeq: 3,
+    nextSeq: startSeq + 2,
   };
 }
 
