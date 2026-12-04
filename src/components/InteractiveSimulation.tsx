@@ -311,8 +311,8 @@ function BalanceScaleSim({ notation }: { notation: NotationMode }) {
         <div className="mx-auto h-2 w-52 rounded-full bg-slate-800" />
         <div className="mx-auto -mt-4 h-6 w-6 rotate-45 bg-slate-400" />
         <p className="text-xs font-medium text-slate-600">
-          {step === 0 && 'الكفتان متزنتان: نحتاج التخلص من +4 أولاً من الطرفين.'}
-          {step === 1 && 'طرحنا 4 من الكفتين! بقي 2x = 6، الآن نقسم الكفتين على 2.'}
+          {step === 0 && formatMathText('الكفتان متزنتان: نحتاج التخلص من +4 أولاً من الطرفين.', notation)}
+          {step === 1 && formatMathText('طرحنا 4 من الكفتين! بقي 2{x} = 6، الآن نقسم الكفتين على 2.', notation)}
           {step === 2 && formatMathText('المجهول {x} معزول تماماً في كفته: {x} = 3!', notation)}
         </p>
       </div>
@@ -344,14 +344,14 @@ function BalanceScaleSim({ notation }: { notation: NotationMode }) {
             onClick={() => setStep(1)}
             className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
-            اطرح 4
+            {formatMathText('اطرح 4', notation)}
           </button>
           <button
             type="button"
             onClick={() => setStep(2)}
             className="rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800"
           >
-            اقسم على 2
+            {formatMathText('اقسم على 2', notation)}
           </button>
         </div>
       </div>
@@ -412,7 +412,7 @@ function BinomialAreaSim({ notation }: { notation: NotationMode }) {
             {formatMathText(`(${a}+${b})² = ${a * a} + 2(${a * b}) + ${b * b} = ${(a + b) * (a + b)}`, notation)}
           </div>
           <p className="mt-1 text-xs text-amber-800">
-            لاحظ المستطيلين الذهبيين (2 × {formatMathText(`${a * b}`, notation)}) اللذين ينساهما الطلاب!
+            {formatMathText(`لاحظ المستطيلين الذهبيين (2 × ${a * b}) اللذين ينساهما الطلاب!`, notation)}
           </p>
         </div>
       </div>
@@ -502,7 +502,7 @@ function FunctionMachineSim({ notation }: { notation: NotationMode }) {
           >
             {isError
               ? inside === 0
-                ? 'عطل: قسمة على 0!'
+                ? formatMathText('عطل: قسمة على 0!', notation)
                 : 'عطل: جذر لعدد سالب!'
               : formatMathText(`مخرج = ${output}`, notation)}
           </div>
@@ -578,8 +578,8 @@ function EulerGrowthSim({ notation }: { notation: NotationMode }) {
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-center">
       <div className="lg:col-span-7 blueprint-grid rounded-xl border border-slate-200 p-5 space-y-3">
         <div className="flex items-end justify-between text-xs text-slate-600">
-          <span>2.00</span>
-          <span className="font-bold text-emerald-700">سقف الطبيعة e ≈ 2.71828</span>
+          <span>{formatMathText('2.00', notation)}</span>
+          <span className="font-bold text-emerald-700">{formatMathText('سقف الطبيعة {e} ≈ 2.71828', notation)}</span>
         </div>
         <div className="h-6 w-full overflow-hidden rounded-full bg-slate-200">
           <div
@@ -599,7 +599,7 @@ function EulerGrowthSim({ notation }: { notation: NotationMode }) {
         </div>
         <input id="euler-n" type="range" min={0} max={steps.length - 1} value={idx} onChange={(e) => setIdx(Number(e.target.value))} className="math-slider w-full" />
         <p className="text-xs text-slate-600">
-          راقب أنه مهما رفعت {formatMathText('{n}', notation)} لـ 10,000 فلن تتجاوز السقف 2.71828!
+          {formatMathText('راقب أنه مهما رفعت {n} لـ 10,000 فلن تتجاوز السقف 2.71828!', notation)}
         </p>
       </div>
     </div>
@@ -641,7 +641,7 @@ function LogBinarySim({ notation }: { notation: NotationMode }) {
         </div>
         <input id="log-n" type="range" min={0} max={sizes.length - 1} value={idx} onChange={(e) => setIdx(Number(e.target.value))} className="math-slider w-full" />
         <p className="text-xs text-slate-600">
-          اللوغاريتم يضغط مليون عنصر إلى 20 سؤال "أكبر أم أصغر" فقط!
+          {formatMathText('اللوغاريتم يضغط مليون عنصر إلى 20 سؤال "أكبر أم أصغر" فقط!', notation)}
         </p>
       </div>
     </div>
@@ -689,7 +689,7 @@ function RadianUnrollSim({ notation }: { notation: NotationMode }) {
             {formatMathText(`الراديان = ${rad.toFixed(2)} (أو ${(deg / 180).toFixed(2)} {pi})`, notation)}
           </div>
           <p className="text-xs text-slate-600">
-            عند 180° ينطبق طول القوس على 3.14 من نصف القطر تماماً (π)!
+            {formatMathText('عند 180° ينطبق طول القوس على 3.14 من نصف القطر تماماً ({pi})!', notation)}
           </p>
         </div>
       </div>
@@ -789,7 +789,7 @@ function LimitZoomSim({ notation }: { notation: NotationMode }) {
         </div>
         <input id="lim-x" type="range" min={0} max={values.length - 1} value={idx} onChange={(e) => setIdx(Number(e.target.value))} className="math-slider w-full" />
         <p className="text-xs text-slate-600">
-          كلما اقتربت من 3، يتجمع الناتج حول 6 تماماً رغم وجود 0/0 عند 3 نفسها!
+          {formatMathText('كلما اقتربت من 3، يتجمع الناتج حول 6 تماماً رغم وجود 0/0 عند 3 نفسها!', notation)}
         </p>
       </div>
     </div>
@@ -832,7 +832,7 @@ function DerivativeCarSim({ notation }: { notation: NotationMode }) {
         </div>
         <input id="deriv-dx" type="range" min={0} max={deltas.length - 1} value={idx} onChange={(e) => setIdx(Number(e.target.value))} className="math-slider w-full" />
         <p className="text-xs text-slate-600">
-          كلما اقترب Δ{formatMathText('{x}', notation)} من الصفر دون أن يساويه، استقر العداد عند السرعة اللحظية 2!
+          {formatMathText('كلما اقترب Δ{x} من الصفر دون أن يساويه، استقر العداد عند السرعة اللحظية 2!', notation)}
         </p>
       </div>
     </div>

@@ -1,16 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import type { AppScreen, NotationMode, QuickTestSummary, UserProfile } from './types';
+import type { AppScreen, NotationMode, QuickTestSummary, QuizQuestion, UserProfile } from './types';
 import { ALL_LESSONS, ALL_UNITS, QUICK_TEST_14_QUESTIONS } from './data/unitsData';
 import { MAJOR_OPTIONS, PRESET_GOALS } from './data/constants';
-import { getWarmupLessonId } from './utils/curriculum';
+import { buildShuffledQuickTestQuestions, getWarmupLessonId } from './utils/curriculum';
+import {
+  clearQuickTestSession,
+  createQuickTestSession,
+  loadQuickTestSession,
+  updateQuickTestProgress,
+} from './utils/quickTestTimer';
 import {
   applyPopStateToStack,
+  areRoutesEquivalent,
   buildUrlWithRouteHash,
   createHistoryStackState,
   createRoute,
   createSeededInitialStack,
   findBackDeltaToPredicate,
+  findForwardDeltaToPredicate,
   isValidHistoryRoute,
   pushRouteToStack,
   replaceRouteInStack,
@@ -29,9 +37,72 @@ import { UnitSynthesisScreen } from './components/UnitSynthesisScreen';
 import { AnchorVaultScreen, GraduationScreen } from './components/AnchorVaultAndGraduation';
 
 const STORAGE_KEY = 'math_bridge_state_v1';
+const SESSION_HISTORY_KEY = 'math_bridge_history_stack_v1';
+const SESSION_SUMMARY_KEY = 'math_bridge_quick_test_summary_v1';
+const SESSION_QT_QUESTIONS_KEY = 'math_bridge_quick_test_questions_v1';
+
+function loadSessionHistoryStack(hasUser: boolean): HistoryStackState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(SESSION_HISTORY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<HistoryStackState>;
+    if (
+      !parsed ||
+      !Array.isArray(parsed.entries) ||
+      parsed.entries.length === 0 ||
+      typeof parsed.cursor !== 'number' ||
+      parsed.cursor < 0 ||
+      parsed.cursor >= parsed.entries.length ||
+      typeof parsed.nextSeq !== 'number'
+    ) {
+      return null;
+    }
+    if (!parsed.entries.every((e) => isValidHistoryRoute(e))) {
+      return null;
+    }
+    const active = parsed.entries[parsed.cursor];
+    if (!active || active.isExitSentinel) return null;
+    if (!hasUser && active.screen !== 'onboarding') return null;
+    return {
+      entries: parsed.entries,
+      cursor: parsed.cursor,
+      nextSeq: parsed.nextSeq,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function loadSessionQuickTestSummary(): QuickTestSummary | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(SESSION_SUMMARY_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as QuickTestSummary;
+  } catch {
+    return null;
+  }
+}
+
+function loadSessionQuickTestQuestions(): QuizQuestion[] {
+  if (typeof window === 'undefined') return QUICK_TEST_14_QUESTIONS;
+  try {
+    const raw = sessionStorage.getItem(SESSION_QT_QUESTIONS_KEY);
+    if (!raw) return QUICK_TEST_14_QUESTIONS;
+    const parsed = JSON.parse(raw) as QuizQuestion[];
+    if (Array.isArray(parsed) && parsed.length === QUICK_TEST_14_QUESTIONS.length) {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return QUICK_TEST_14_QUESTIONS;
+}
 
 interface PersistedState {
   user: UserProfile | null;
+  hasSelectedNotation?: boolean;
   completedLessonIds: number[];
   masteredUnitIds: number[];
   gapUnitIds: number[];
@@ -49,6 +120,7 @@ function loadInitialState(): PersistedState {
   }
   return {
     user: null,
+    hasSelectedNotation: false,
     completedLessonIds: [],
     masteredUnitIds: [],
     gapUnitIds: [],
@@ -115,6 +187,25 @@ function buildInitialRoute(isAutostart: boolean, hasUser: boolean): AppHistoryRo
     return existing;
   }
 
+  if (typeof window !== 'undefined' && hasUser) {
+    const hash = window.location.hash;
+    const qtMatch = /^#quick-test-(\d+)$/.exec(hash);
+    if (qtMatch) {
+      const savedSession = loadQuickTestSession();
+      const idx = savedSession
+        ? savedSession.currentIdx
+        : Math.max(0, Number(qtMatch[1]) - 1);
+      return createRoute(
+        {
+          screen: 'quick-test',
+          testQuestionIdx: idx,
+          expandedUnitId: ALL_UNITS[0]?.id ?? 1,
+        },
+        1
+      );
+    }
+  }
+
   return createRoute(
     {
       screen: isAutostart || hasUser ? 'index' : 'onboarding',
@@ -161,13 +252,44 @@ export default function App() {
   const [showExitConfirmModal, setShowExitConfirmModal] = useState(false);
   const [sessionEpoch, setSessionEpoch] = useState(0);
 
-  const [route, setRoute] = useState<AppHistoryRoute>(() => {
+  const [historyStack, setHistoryStack] = useState<HistoryStackState>(() => {
     const loaded = loadInitialState();
-    return buildInitialRoute(isAutostart, Boolean(loaded.user));
+    const hasUser = Boolean(loaded.user);
+    const savedStack = !isAutostart ? loadSessionHistoryStack(hasUser) : null;
+    if (savedStack) {
+      const active = savedStack.entries[savedStack.cursor];
+      if (active.screen !== 'quick-test') {
+        const savedSession = loadQuickTestSession();
+        if (savedSession && savedSession.endTimestamp <= Date.now()) {
+          clearQuickTestSession();
+        }
+      }
+      return savedStack;
+    }
+    const initialRoute = buildInitialRoute(isAutostart, hasUser);
+    if (initialRoute.screen !== 'quick-test') {
+      const savedSession = loadQuickTestSession();
+      if (savedSession && savedSession.endTimestamp <= Date.now()) {
+        clearQuickTestSession();
+      }
+    }
+    return createHistoryStackState(initialRoute);
   });
 
-  const [quickTestSummary, setQuickTestSummary] = useState<QuickTestSummary | null>(null);
-  const [quickTestAnswers, setQuickTestAnswers] = useState<Record<string, number>>({});
+  const route = historyStack.entries[historyStack.cursor];
+
+  const [quickTestSummary, setQuickTestSummary] = useState<QuickTestSummary | null>(() =>
+    loadSessionQuickTestSummary()
+  );
+  const [quickTestQuestions, setQuickTestQuestions] = useState<QuizQuestion[]>(() =>
+    loadSessionQuickTestQuestions()
+  );
+  const [quickTestAnswers, setQuickTestAnswers] = useState<Record<string, number>>(
+    () => loadQuickTestSession()?.answers ?? {}
+  );
+  const [quickTestEndTimestamp, setQuickTestEndTimestamp] = useState<number | undefined>(
+    () => loadQuickTestSession()?.endTimestamp
+  );
   const [lessonsUnlocked, setLessonsUnlocked] = useState<boolean>(() =>
     Boolean(
       isAutostart ||
@@ -177,7 +299,8 @@ export default function App() {
     )
   );
 
-  const stackRef = useRef<HistoryStackState>(createHistoryStackState(route));
+  const stackRef = useRef<HistoryStackState>(historyStack);
+  stackRef.current = historyStack;
   const routeRef = useRef<AppHistoryRoute>(route);
   routeRef.current = route;
   const hasUserRef = useRef(Boolean(state.user));
@@ -220,6 +343,7 @@ export default function App() {
     if (!isUserActivated(fromGesture)) return;
 
     hasActivatedSentinelRef.current = true;
+    if (stackRef.current.entries.length > 2) return;
     const current = routeRef.current;
     const baseSeq = stackRef.current.nextSeq;
     const freshSentinel = createRoute(
@@ -241,12 +365,14 @@ export default function App() {
         },
         baseSeq + 1
       );
-      stackRef.current = {
+      const nextStack: HistoryStackState = {
         entries: [freshSentinel, freshCurrent],
         cursor: 1,
         nextSeq: baseSeq + 2,
       };
+      stackRef.current = nextStack;
       routeRef.current = freshCurrent;
+      setHistoryStack(nextStack);
       try {
         window.history.replaceState(
           freshSentinel,
@@ -269,17 +395,20 @@ export default function App() {
         screen: 'onboarding',
         onboardingStep: hasUserRef.current ? 'ready' : 'hero',
         isExitSentinel: false,
+        isSyntheticBridge: true,
         expandedUnitId: current.expandedUnitId,
       },
       baseSeq + 1
     );
     const freshCurrent = createRoute({ ...current, isExitSentinel: false }, baseSeq + 2);
-    stackRef.current = {
+    const nextStack: HistoryStackState = {
       entries: [freshSentinel, onboardingBridge, freshCurrent],
       cursor: 2,
       nextSeq: baseSeq + 3,
     };
+    stackRef.current = nextStack;
     routeRef.current = freshCurrent;
+    setHistoryStack(nextStack);
     try {
       window.history.replaceState(
         freshSentinel,
@@ -318,6 +447,34 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [state]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(SESSION_HISTORY_KEY, JSON.stringify(historyStack));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [historyStack]);
+
+  useEffect(() => {
+    try {
+      if (quickTestSummary) {
+        sessionStorage.setItem(SESSION_SUMMARY_KEY, JSON.stringify(quickTestSummary));
+      } else {
+        sessionStorage.removeItem(SESSION_SUMMARY_KEY);
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [quickTestSummary]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(SESSION_QT_QUESTIONS_KEY, JSON.stringify(quickTestQuestions));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [quickTestQuestions]);
 
   useEffect(() => {
     if (!showExitConfirmModal || typeof window === 'undefined') return;
@@ -369,7 +526,14 @@ export default function App() {
     const needsSeed =
       !hadValidState || Boolean(initial.isExitSentinel) || initial.seq <= 1;
 
-    if (needsSeed) {
+    if (stackRef.current.entries.length > 1) {
+      hasActivatedSentinelRef.current = true;
+      try {
+        window.history.replaceState(initial, '', buildUrlWithRouteHash(window.location.href, initial));
+      } catch {
+        // Ignore restricted history environments
+      }
+    } else if (needsSeed) {
       const seeded = createSeededInitialStack({
         ...initial,
         isExitSentinel: false,
@@ -377,6 +541,7 @@ export default function App() {
       stackRef.current = seeded;
       const activeSeeded = seeded.entries[seeded.cursor];
       routeRef.current = activeSeeded;
+      setHistoryStack(seeded);
       try {
         window.history.replaceState(
           seeded.entries[0],
@@ -390,12 +555,13 @@ export default function App() {
             buildUrlWithRouteHash(window.location.href, seeded.entries[i])
           );
         }
-        setRoute(activeSeeded);
       } catch {
         // Ignore restricted history environments
       }
     } else {
-      stackRef.current = createHistoryStackState(initial);
+      const synced = createHistoryStackState(initial);
+      stackRef.current = synced;
+      setHistoryStack(synced);
       try {
         window.history.replaceState(initial, '', buildUrlWithRouteHash(window.location.href, initial));
       } catch {
@@ -418,8 +584,11 @@ export default function App() {
       const { stack, activeRoute } = applyPopStateToStack(stackRef.current, event.state, fallback);
 
       const poppedToSentinel = Boolean(activeRoute.isExitSentinel);
+      const poppedForwardInKnownStack =
+        !poppedToSentinel && isValidHistoryRoute(event.state) && stack.cursor > prevCursor;
       const poppedBackwardFromPage1 =
         prevScreen === 'onboarding' &&
+        !poppedForwardInKnownStack &&
         (poppedToSentinel ||
           !isValidHistoryRoute(event.state) ||
           stack.cursor < prevCursor ||
@@ -447,13 +616,14 @@ export default function App() {
           },
           nextSeq
         );
-        stackRef.current = {
+        const nextStack: HistoryStackState = {
           entries: [sentinel, restoreRoute],
           cursor: 1,
           nextSeq: nextSeq + 1,
         };
+        stackRef.current = nextStack;
         routeRef.current = restoreRoute;
-        setRoute(restoreRoute);
+        setHistoryStack(nextStack);
         try {
           window.history.pushState(
             restoreRoute,
@@ -480,13 +650,14 @@ export default function App() {
           },
           nextSeq
         );
-        stackRef.current = {
+        const nextStack: HistoryStackState = {
           entries: [activeRoute, page1Route],
           cursor: 1,
           nextSeq: nextSeq + 1,
         };
+        stackRef.current = nextStack;
         routeRef.current = page1Route;
-        setRoute(page1Route);
+        setHistoryStack(nextStack);
         try {
           window.history.pushState(
             page1Route,
@@ -531,9 +702,10 @@ export default function App() {
         };
       }
 
+      let finalStack = stack;
       if (enforcedRoute !== activeRoute) {
         const clamped = replaceRouteInStack(stack, enforcedRoute);
-        stackRef.current = clamped.stack;
+        finalStack = clamped.stack;
         enforcedRoute = clamped.route;
         try {
           window.history.replaceState(
@@ -544,13 +716,12 @@ export default function App() {
         } catch {
           // Ignore restricted history environments
         }
-      } else {
-        stackRef.current = stack;
       }
 
       setShowExitConfirmModal(false);
+      stackRef.current = finalStack;
       routeRef.current = enforcedRoute;
-      setRoute(enforcedRoute);
+      setHistoryStack(finalStack);
 
       if (enforcedRoute.screen === 'onboarding') {
         setPopScrollToken((t) => t + 1);
@@ -574,7 +745,7 @@ export default function App() {
     const screenChanged = nextRoute.screen !== routeRef.current.screen;
     stackRef.current = stack;
     routeRef.current = nextRoute;
-    setRoute(nextRoute);
+    setHistoryStack(stack);
 
     if (typeof window !== 'undefined') {
       try {
@@ -596,7 +767,7 @@ export default function App() {
     const screenChanged = nextRoute.screen !== routeRef.current.screen;
     stackRef.current = stack;
     routeRef.current = nextRoute;
-    setRoute(nextRoute);
+    setHistoryStack(stack);
 
     if (typeof window !== 'undefined') {
       try {
@@ -610,13 +781,48 @@ export default function App() {
     }
   }
 
+  function moveCursorToIndex(targetIndex: number) {
+    const currentStack = stackRef.current;
+    if (targetIndex < 0 || targetIndex >= currentStack.entries.length) return;
+    if (targetIndex === currentStack.cursor) return;
+
+    const prevScreen = routeRef.current.screen;
+    const targetRoute = currentStack.entries[targetIndex];
+    if (!targetRoute || targetRoute.isExitSentinel) return;
+
+    const nextStack: HistoryStackState = {
+      ...currentStack,
+      cursor: targetIndex,
+    };
+    stackRef.current = nextStack;
+    routeRef.current = targetRoute;
+    setHistoryStack(nextStack);
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.history.replaceState(
+          targetRoute,
+          '',
+          buildUrlWithRouteHash(window.location.href, targetRoute)
+        );
+      } catch {
+        // Ignore restricted history environments
+      }
+      if (targetRoute.screen === 'onboarding') {
+        setPopScrollToken((t) => t + 1);
+      } else if (targetRoute.screen !== prevScreen) {
+        window.scrollTo({ top: 0 });
+      }
+    }
+  }
+
   function navigateBackOrFallback(
     predicate: (entry: AppHistoryRoute) => boolean,
     fallbackPartial: Partial<Omit<AppHistoryRoute, 'appMarker' | 'seq'>> & { screen: AppScreen }
   ) {
     const delta = findBackDeltaToPredicate(stackRef.current, predicate);
-    if (delta !== null && typeof window !== 'undefined') {
-      window.history.go(delta);
+    if (delta !== null) {
+      moveCursorToIndex(stackRef.current.cursor + delta);
       return;
     }
     pushRoute(fallbackPartial);
@@ -665,7 +871,18 @@ export default function App() {
         notation: prev.user?.notation ?? 'AR',
       },
     }));
-    pushRoute({ screen: 'subject', subjectStep: 'subject' });
+    const nextForwardDelta = findForwardDeltaToPredicate(
+      stackRef.current,
+      (r) => !r.isExitSentinel && !r.isSyntheticBridge && r.screen !== 'quick-test'
+    );
+    if (
+      nextForwardDelta !== null &&
+      stackRef.current.entries[stackRef.current.cursor + nextForwardDelta]?.screen === 'subject'
+    ) {
+      moveCursorToIndex(stackRef.current.cursor + nextForwardDelta);
+      return;
+    }
+    pushRoute({ screen: 'subject', subjectStep: 'path' });
   }
 
   function handleStayOnPage1() {
@@ -676,12 +893,17 @@ export default function App() {
   function handleConfirmExit() {
     try {
       localStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem(SESSION_HISTORY_KEY);
+      sessionStorage.removeItem(SESSION_SUMMARY_KEY);
+      sessionStorage.removeItem(SESSION_QT_QUESTIONS_KEY);
     } catch {
       // Ignore storage errors
     }
+    clearQuickTestSession();
 
     const emptyState: PersistedState = {
       user: null,
+      hasSelectedNotation: false,
       completedLessonIds: [],
       masteredUnitIds: [],
       gapUnitIds: [],
@@ -698,7 +920,9 @@ export default function App() {
     setState(emptyState);
     setOnboardingDraft(emptyDraft);
     setQuickTestSummary(null);
+    setQuickTestQuestions(QUICK_TEST_14_QUESTIONS);
     setQuickTestAnswers({});
+    setQuickTestEndTimestamp(undefined);
     setLessonsUnlocked(false);
     setShowExitConfirmModal(false);
     setSessionEpoch((n) => n + 1);
@@ -714,7 +938,7 @@ export default function App() {
     stackRef.current = freshSeeded;
     const activeFresh = freshSeeded.entries[freshSeeded.cursor];
     routeRef.current = activeFresh;
-    setRoute(activeFresh);
+    setHistoryStack(freshSeeded);
 
     if (typeof window !== 'undefined') {
       try {
@@ -740,17 +964,15 @@ export default function App() {
       if (!prev.user) return prev;
       return {
         ...prev,
+        hasSelectedNotation: true,
         user: { ...prev.user, notation: mode },
       };
     });
   }
 
-  function handleToggleNotation() {
-    if (!state.user) return;
-    handleUpdateNotation(state.user.notation === 'EN' ? 'AR' : 'EN');
-  }
-
   function handleFinishQuickTest(summary: QuickTestSummary) {
+    clearQuickTestSession();
+    setQuickTestEndTimestamp(undefined);
     setQuickTestSummary(summary);
     setLessonsUnlocked(true);
     setState((prev) => ({
@@ -759,6 +981,18 @@ export default function App() {
       gapUnitIds: summary.weakUnitIds,
     }));
     pushRoute({ screen: 'test-results' });
+  }
+
+  function handleRetakeQuickTest() {
+    const previousQuestions =
+      quickTestSummary?.questionResults?.map((r) => r.question) ?? quickTestQuestions;
+    const nextQuestions = buildShuffledQuickTestQuestions(ALL_LESSONS, previousQuestions);
+    clearQuickTestSession();
+    const freshSession = createQuickTestSession();
+    setQuickTestQuestions(nextQuestions);
+    setQuickTestAnswers({});
+    setQuickTestEndTimestamp(freshSession.endTimestamp);
+    pushRoute({ screen: 'quick-test', testQuestionIdx: 0 });
   }
 
   function handleCompleteUnitRetest(unitId: number, passed: boolean) {
@@ -915,6 +1149,61 @@ export default function App() {
   const warmupLesson = warmupLessonId ? ALL_LESSONS.find((l) => l.id === warmupLessonId) ?? null : null;
   const activeUnit = ALL_UNITS.find((u) => u.id === route.activeUnitId) ?? ALL_UNITS[0];
 
+  useEffect(() => {
+    if (screen === 'quick-test') return;
+    const saved = loadQuickTestSession();
+    if (saved && saved.endTimestamp <= Date.now()) {
+      clearQuickTestSession();
+      setQuickTestEndTimestamp(undefined);
+      setQuickTestAnswers({});
+    }
+  }, [screen]);
+
+  function isStepNavigable(entry: AppHistoryRoute): boolean {
+    if (entry.isExitSentinel || entry.isSyntheticBridge) return false;
+    if (entry.screen === 'quick-test') return false;
+    if (!state.user && entry.screen !== 'onboarding') return false;
+    if (entry.screen === 'test-results' && !quickTestSummary) return false;
+    if (LESSON_LOCKED_SCREENS.has(entry.screen) && !canAccessLessons) return false;
+    return !areRoutesEquivalent(entry, route);
+  }
+
+  const backStepDelta =
+    screen === 'quick-test'
+      ? null
+      : findBackDeltaToPredicate(historyStack, isStepNavigable);
+  const forwardStepDelta =
+    screen === 'quick-test'
+      ? null
+      : findForwardDeltaToPredicate(historyStack, isStepNavigable);
+
+  const canGoBack = backStepDelta !== null;
+  const canGoForward = forwardStepDelta !== null;
+  const showForwardOnOnboarding = Boolean(
+    state.user &&
+      historyStack.entries.some(
+        (entry, idx) =>
+          idx > 0 &&
+          !entry.isExitSentinel &&
+          !entry.isSyntheticBridge &&
+          entry.screen !== 'onboarding'
+      )
+  );
+
+  function handleStepBack() {
+    if (screen === 'quick-test') return;
+    const delta = findBackDeltaToPredicate(stackRef.current, isStepNavigable);
+    if (delta === null) return;
+    moveCursorToIndex(stackRef.current.cursor + delta);
+  }
+
+  function handleStepForward() {
+    if (screen === 'quick-test') return;
+    const delta = findForwardDeltaToPredicate(stackRef.current, isStepNavigable);
+    if (delta === null) return;
+    moveCursorToIndex(stackRef.current.cursor + delta);
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <TopBar
@@ -925,55 +1214,66 @@ export default function App() {
         savedAnchorsCount={state.savedAnchorLessonIds.length}
         hasTestResults={Boolean(quickTestSummary)}
         canAccessLessons={canAccessLessons}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        showForwardOnOnboarding={showForwardOnOnboarding}
         onNavigate={(target) => {
-          if (target === 'index') {
-            navigateBackToIndex();
-          } else if (target === 'onboarding') {
-            if (routeRef.current.screen === 'onboarding') return;
-            const delta = findBackDeltaToPredicate(
+          if (screen === 'quick-test') return;
+          if (target === 'onboarding') {
+            if (screen === 'onboarding') return;
+            const backDelta = findBackDeltaToPredicate(
               stackRef.current,
               (r) => r.screen === 'onboarding' && !r.isExitSentinel
             );
-            if (delta !== null && typeof window !== 'undefined') {
-              window.history.go(delta);
-            } else {
-              const onboardingRoute = createRoute({
-                screen: 'onboarding',
-                onboardingStep: state.user
-                  ? 'ready'
-                  : clampOnboardingStep(routeRef.current.onboardingStep, draftRef.current),
-                expandedUnitId: routeRef.current.expandedUnitId,
-              });
-              const reseeded = createSeededInitialStack(
-                onboardingRoute,
-                stackRef.current.nextSeq
-              );
-              stackRef.current = reseeded;
-              const activeOnboarding = reseeded.entries[reseeded.cursor];
-              routeRef.current = activeOnboarding;
-              setRoute(activeOnboarding);
-              if (typeof window !== 'undefined') {
-                try {
-                  window.history.replaceState(
-                    reseeded.entries[0],
-                    '',
-                    buildUrlWithRouteHash(window.location.href, reseeded.entries[0])
-                  );
-                  window.history.pushState(
-                    activeOnboarding,
-                    '',
-                    buildUrlWithRouteHash(window.location.href, activeOnboarding)
-                  );
-                } catch {
-                  // Ignore restricted history environments
-                }
-                window.scrollTo({ top: 0 });
+            if (backDelta !== null) {
+              const targetIdx = stackRef.current.cursor + backDelta;
+              const existingEntry = stackRef.current.entries[targetIdx];
+              if (existingEntry?.isSyntheticBridge) {
+                const updatedEntries = [...stackRef.current.entries];
+                updatedEntries[targetIdx] = {
+                  ...existingEntry,
+                  isSyntheticBridge: false,
+                  onboardingStep: 'ready',
+                };
+                stackRef.current = {
+                  ...stackRef.current,
+                  entries: updatedEntries,
+                };
               }
+              moveCursorToIndex(targetIdx);
+              return;
             }
-          } else if (target === 'subject') {
+            pushRoute({
+              screen: 'onboarding',
+              onboardingStep: state.user
+                ? 'ready'
+                : clampOnboardingStep(routeRef.current.onboardingStep, draftRef.current),
+              indexSubView: 'none',
+              modalLessonId: null,
+              openUnitRetestOnIndex: false,
+            });
+            return;
+          }
+          const nextForwardDelta = findForwardDeltaToPredicate(
+            stackRef.current,
+            isStepNavigable
+          );
+          if (nextForwardDelta !== null) {
+            const nextForwardRoute =
+              stackRef.current.entries[stackRef.current.cursor + nextForwardDelta];
+            if (
+              nextForwardRoute &&
+              nextForwardRoute.screen === target &&
+              nextForwardRoute.indexSubView === 'none'
+            ) {
+              moveCursorToIndex(stackRef.current.cursor + nextForwardDelta);
+              return;
+            }
+          }
+          if (target === 'subject') {
             pushRoute({
               screen: 'subject',
-              subjectStep: routeRef.current.subjectStep,
+              subjectStep: 'path',
               indexSubView: 'none',
               modalLessonId: null,
               openUnitRetestOnIndex: false,
@@ -987,7 +1287,8 @@ export default function App() {
             });
           }
         }}
-        onToggleNotation={handleToggleNotation}
+        onBack={handleStepBack}
+        onForward={handleStepForward}
         onRequestExit={() => setShowExitConfirmModal(true)}
       />
 
@@ -1017,9 +1318,11 @@ export default function App() {
       {screen === 'subject' && state.user && (
         <SubjectAndPathScreen
           user={state.user}
-          selectedSubject={route.subjectStep === 'path' ? 'math' : null}
+          selectedSubject="math"
           onSelectSubject={() => {
-            pushRoute({ screen: 'subject', subjectStep: 'path' });
+            if (route.subjectStep !== 'path') {
+              replaceRoute({ screen: 'subject', subjectStep: 'path' });
+            }
           }}
           onUpdateNotation={handleUpdateNotation}
           onStartFromZero={() => {
@@ -1032,32 +1335,41 @@ export default function App() {
             });
           }}
           onStartQuickTest={() => {
-            setQuickTestAnswers({});
-            pushRoute({ screen: 'quick-test', testQuestionIdx: 0 });
+            const existing = loadQuickTestSession();
+            if (existing && existing.endTimestamp > Date.now()) {
+              setQuickTestAnswers(existing.answers);
+              setQuickTestEndTimestamp(existing.endTimestamp);
+              pushRoute({ screen: 'quick-test', testQuestionIdx: existing.currentIdx });
+            } else {
+              const fresh = createQuickTestSession();
+              setQuickTestQuestions(QUICK_TEST_14_QUESTIONS);
+              setQuickTestAnswers({});
+              setQuickTestEndTimestamp(fresh.endTimestamp);
+              pushRoute({ screen: 'quick-test', testQuestionIdx: 0 });
+            }
           }}
         />
       )}
 
       {screen === 'quick-test' && state.user && (
         <QuickTestScreen
+          key={quickTestEndTimestamp ?? 'quick-test'}
           user={state.user}
-          questions={QUICK_TEST_14_QUESTIONS}
+          questions={quickTestQuestions}
           units={ALL_UNITS}
           currentIdx={route.testQuestionIdx}
           answers={quickTestAnswers}
+          endTimestamp={quickTestEndTimestamp}
           onSelectAnswer={(questionId, optionIdx, nextIdx) => {
-            setQuickTestAnswers((prev) => ({ ...prev, [questionId]: optionIdx }));
+            const nextAnswers = { ...quickTestAnswers, [questionId]: optionIdx };
+            setQuickTestAnswers(nextAnswers);
+            const updated = updateQuickTestProgress(nextAnswers, nextIdx);
+            setQuickTestEndTimestamp(updated.endTimestamp);
             if (nextIdx !== route.testQuestionIdx) {
               pushRoute({ screen: 'quick-test', testQuestionIdx: nextIdx });
             }
           }}
           onFinishTest={handleFinishQuickTest}
-          onCancel={() => {
-            navigateBackOrFallback((r) => r.screen === 'subject', {
-              screen: 'subject',
-              subjectStep: 'path',
-            });
-          }}
         />
       )}
 
@@ -1066,20 +1378,23 @@ export default function App() {
           user={state.user}
           summary={quickTestSummary}
           units={ALL_UNITS}
-          onGoToIndex={() => {
+          onGoToIndex={(focusUnitId) => {
             pushRoute({
               screen: 'index',
               indexSubView: 'none',
               modalLessonId: null,
               openUnitRetestOnIndex: false,
+              expandedUnitId: focusUnitId ?? route.expandedUnitId,
             });
           }}
+          onRetakeQuickTest={handleRetakeQuickTest}
           onStartUnitByUnitRetest={() => {
             pushRoute({
               screen: 'index',
               indexSubView: 'gap-hunter',
               modalLessonId: null,
               openUnitRetestOnIndex: true,
+              expandedUnitId: ALL_UNITS[0]?.id ?? 1,
             });
           }}
         />
@@ -1133,8 +1448,8 @@ export default function App() {
               stackRef.current,
               (r) => r.screen === 'index' && r.indexSubView === 'none'
             );
-            if (delta !== null && typeof window !== 'undefined') {
-              window.history.go(delta);
+            if (delta !== null) {
+              moveCursorToIndex(stackRef.current.cursor + delta);
             } else {
               replaceRoute({
                 screen: 'index',
@@ -1154,6 +1469,21 @@ export default function App() {
             });
           }}
           onCompleteUnitRetest={handleCompleteUnitRetest}
+          onBackToResults={
+            quickTestSummary
+              ? () => {
+                  const delta = findBackDeltaToPredicate(
+                    stackRef.current,
+                    (r) => r.screen === 'test-results'
+                  );
+                  if (delta !== null) {
+                    moveCursorToIndex(stackRef.current.cursor + delta);
+                  } else {
+                    pushRoute({ screen: 'test-results' });
+                  }
+                }
+              : undefined
+          }
         />
       )}
 

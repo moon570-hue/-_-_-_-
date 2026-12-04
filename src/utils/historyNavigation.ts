@@ -13,6 +13,7 @@ export interface AppHistoryRoute {
   seq: number;
   screen: AppScreen;
   isExitSentinel?: boolean;
+  isSyntheticBridge?: boolean;
   onboardingStep: OnboardingHistoryStep;
   subjectStep: SubjectHistoryStep;
   testQuestionIdx: number;
@@ -56,6 +57,7 @@ export function createRoute(
     seq,
     screen: partial.screen,
     isExitSentinel: Boolean(partial.isExitSentinel),
+    isSyntheticBridge: Boolean(partial.isSyntheticBridge),
     onboardingStep: partial.onboardingStep ?? 'hero',
     subjectStep: partial.subjectStep ?? 'subject',
     testQuestionIdx: partial.testQuestionIdx ?? 0,
@@ -130,11 +132,15 @@ export function createSeededInitialStack(
         screen: 'onboarding',
         onboardingStep: 'ready',
         isExitSentinel: false,
+        isSyntheticBridge: true,
         expandedUnitId: initialRoute.expandedUnitId,
       },
       startSeq + 1
     );
-    const indexEntry = createRoute({ ...initialRoute, isExitSentinel: false }, startSeq + 2);
+    const indexEntry = createRoute(
+      { ...initialRoute, isExitSentinel: false, isSyntheticBridge: false },
+      startSeq + 2
+    );
     return {
       entries: [sentinel, onboardingEntry, indexEntry],
       cursor: 2,
@@ -160,6 +166,7 @@ export function pushRouteToStack(
       ...current,
       ...nextPartial,
       isExitSentinel: Boolean(nextPartial.isExitSentinel),
+      isSyntheticBridge: Boolean(nextPartial.isSyntheticBridge),
     },
     stack.nextSeq
   );
@@ -192,6 +199,7 @@ export function replaceRouteInStack(
       ...current,
       ...nextPartial,
       isExitSentinel: Boolean(nextPartial.isExitSentinel),
+      isSyntheticBridge: Boolean(nextPartial.isSyntheticBridge),
     },
     seq
   );
@@ -250,6 +258,18 @@ export function findBackDeltaToPredicate(
   predicate: (route: AppHistoryRoute) => boolean
 ): number | null {
   for (let i = stack.cursor - 1; i >= 0; i--) {
+    if (predicate(stack.entries[i])) {
+      return i - stack.cursor;
+    }
+  }
+  return null;
+}
+
+export function findForwardDeltaToPredicate(
+  stack: HistoryStackState,
+  predicate: (route: AppHistoryRoute) => boolean
+): number | null {
+  for (let i = stack.cursor + 1; i < stack.entries.length; i++) {
     if (predicate(stack.entries[i])) {
       return i - stack.cursor;
     }

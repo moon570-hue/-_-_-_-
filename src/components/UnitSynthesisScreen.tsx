@@ -81,7 +81,7 @@ export function UnitSynthesisScreen({
           <ArrowRight className="h-4 w-4" />
           <span>العودة للفهرس</span>
         </button>
-        <span className="text-xs font-semibold text-blue-700">{unit.title}</span>
+        <span className="text-xs font-semibold text-blue-700">{formatMathText(unit.title, notation)}</span>
       </div>
 
       {step === 'workshop' && (
@@ -91,8 +91,8 @@ export function UnitSynthesisScreen({
               <Wrench className="h-4 w-4" />
               <span>محطة دمج الأدوات</span>
             </div>
-            <h1 className="font-display text-2xl font-bold text-slate-900">{unit.workshop.title}</h1>
-            <p className="text-sm leading-relaxed text-slate-600">{unit.workshop.storyIntro}</p>
+            <h1 className="font-display text-2xl font-bold text-slate-900">{formatMathText(unit.workshop.title, notation)}</h1>
+            <p className="text-sm leading-relaxed text-slate-600">{formatMathText(unit.workshop.storyIntro, notation)}</p>
           </div>
 
           <div className="rounded-2xl bg-slate-900 p-6 text-center text-white space-y-2">
@@ -109,7 +109,7 @@ export function UnitSynthesisScreen({
             <h2 className="text-sm font-bold text-slate-900">شاهد كيف تشتغل كل أداة بالترتيب:</h2>
             {unit.workshop.colorSteps.map((cs, idx) => (
               <div key={idx} className={`rounded-xl border p-4 space-y-1 ${cs.colorClass}`}>
-                <div className="text-xs font-bold">{cs.toolName}</div>
+                <div className="text-xs font-bold">{formatMathText(cs.toolName, notation)}</div>
                 <p className="text-sm font-medium">{formatMathText(cs.stepText, notation)}</p>
               </div>
             ))}
@@ -117,7 +117,7 @@ export function UnitSynthesisScreen({
 
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-1">
             <div className="text-xs font-bold text-slate-800">ماذا تنتج هذه الأدوات في الواقع الهندسي؟</div>
-            <div className="text-sm font-bold text-blue-900">{unit.workshop.realWorldAssemblyTitle}</div>
+            <div className="text-sm font-bold text-blue-900">{formatMathText(unit.workshop.realWorldAssemblyTitle, notation)}</div>
             <p className="text-xs text-slate-600">{formatMathText(unit.workshop.realWorldAssemblyDesc, notation)}</p>
           </div>
 
@@ -214,7 +214,7 @@ export function UnitSynthesisScreen({
         <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-8 text-center space-y-4">
           <Award className="mx-auto h-12 w-12 text-emerald-700" />
           <h2 className="font-display text-2xl font-bold text-emerald-950">
-            تهانينا يا {user.name}! أتقنت {unit.title} بالكامل
+            تهانينا يا {user.name}! أتقنت {formatMathText(unit.title, notation)} بالكامل
           </h2>
           <p className="mx-auto max-w-lg text-sm text-emerald-900">
             أدوات هذه الوحدة أصبحت الآن مترابطة في ذهنك وجاهزة للعمل معاً في مسائل الجامعة.

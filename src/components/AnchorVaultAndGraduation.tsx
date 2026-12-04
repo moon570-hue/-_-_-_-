@@ -60,7 +60,7 @@ export function AnchorVaultScreen({
             <article key={lesson.id} className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
               <div>
                 <div className="text-xs font-semibold text-blue-700">الدرس {formatMathText(String(lesson.id), notation)}</div>
-                <h2 className="font-display text-lg font-bold text-slate-900">{lesson.visualAnchor.title}</h2>
+                <h2 className="font-display text-lg font-bold text-slate-900">{formatMathText(lesson.visualAnchor.title, notation)}</h2>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
                   {formatMathText(lesson.visualAnchor.mnemonicPhrase, notation)}
                 </p>

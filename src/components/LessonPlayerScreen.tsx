@@ -17,7 +17,7 @@ import type {
   LessonData,
   UserProfile,
 } from '../types';
-import { formatMathText, isMathAnswerCorrect, toArabicDigits } from '../utils/notation';
+import { formatMathText, isMathAnswerCorrect } from '../utils/notation';
 import { InteractiveSimulation } from './InteractiveSimulation';
 import { VisualAnchorGraphic } from './VisualAnchorGraphic';
 
@@ -377,7 +377,7 @@ export function LessonPlayerScreen({
               ) : (
                 <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-5 space-y-3">
                   <div className="font-display text-sm font-bold text-amber-950">
-                    لا تقلق! تذكّر المرسّخ البصري للدرس السابق ({warmupLesson.visualAnchor.title}):
+                    لا تقلق! تذكّر المرسّخ البصري للدرس السابق ({formatMathText(warmupLesson.visualAnchor.title, notation)}):
                   </div>
                   <p className="text-xs leading-relaxed text-amber-900">
                     {formatMathText(wq.quickFixNote, notation)}
@@ -418,7 +418,7 @@ export function LessonPlayerScreen({
         </button>
 
         <div className="text-xs font-medium text-slate-500 tabular-nums">
-          الدرس {toArabicDigits(String(lesson.id))} · المحطة {toArabicDigits(`${stationIdx + 1} من 8`)}
+          {formatMathText(`الدرس ${lesson.id} · المحطة ${stationIdx + 1} من 8`, notation)}
         </div>
       </div>
 
@@ -443,7 +443,7 @@ export function LessonPlayerScreen({
                   : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
             }`}
           >
-            {label}
+            {formatMathText(label, notation)}
           </button>
         ))}
       </div>
@@ -453,7 +453,7 @@ export function LessonPlayerScreen({
         {/* STATION 1: Title + Hook Summary */}
         {stationIdx === 0 && (
           <div className="space-y-5">
-            <div className="text-xs font-semibold text-blue-700">المحطة 1 · الفكرة الكبرى للدرس</div>
+            <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 1 · الفكرة الكبرى للدرس', notation)}</div>
             <h1 className="font-display text-2xl font-bold leading-snug text-slate-900 sm:text-3xl">
               {formatMathText(lesson.title, notation)}
             </h1>
@@ -470,7 +470,7 @@ export function LessonPlayerScreen({
         {stationIdx === 1 && (
           <div className="space-y-6">
             <div className="space-y-1">
-              <div className="text-xs font-semibold text-blue-700">المحطة 2 · الصدمة الجافة وتحفيز الاسترجاع</div>
+              <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 2 · الصدمة الجافة وتحفيز الاسترجاع', notation)}</div>
               <h2 className="font-display text-xl font-bold text-slate-900">
                 هذا ما يكتبه الدكتور على سبورة الجامعة:
               </h2>
@@ -478,7 +478,7 @@ export function LessonPlayerScreen({
 
             {/* Deep Slate Blackboard */}
             <div className="rounded-2xl bg-slate-900 p-6 sm:p-8 text-center text-white space-y-2">
-              <div className="text-xs text-slate-400">{lesson.drySubtitle}</div>
+              <div className="text-xs text-slate-400">{formatMathText(lesson.drySubtitle, notation)}</div>
               <div className="font-math text-2xl font-bold tracking-wide text-white sm:text-3xl" dir="ltr">
                 {formatMathText(lesson.dryLaw, notation)}
               </div>
@@ -546,7 +546,7 @@ export function LessonPlayerScreen({
         {/* STATION 3: Ancient Scientists' Problem + 2-Line Solution */}
         {stationIdx === 2 && (
           <div className="space-y-6">
-            <div className="text-xs font-semibold text-blue-700">المحطة 3 · لماذا اخترعه الإنسان؟</div>
+            <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 3 · لماذا اخترعه الإنسان؟', notation)}</div>
             <h2 className="font-display text-2xl font-bold text-slate-900">
               المشكلة التي حيرت العلماء القدماء
             </h2>
@@ -568,7 +568,7 @@ export function LessonPlayerScreen({
         {/* STATION 4: Simple Definition + Mechanism + Worked Example */}
         {stationIdx === 3 && (
           <div className="space-y-6">
-            <div className="text-xs font-semibold text-blue-700">المحطة 4 · التعريف البسيط والتمرين المحلول</div>
+            <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 4 · التعريف البسيط والتمرين المحلول', notation)}</div>
             <h2 className="font-display text-2xl font-bold text-slate-900">
               كيف يعمل هذا القانون بلغة بشرية؟
             </h2>
@@ -607,7 +607,7 @@ export function LessonPlayerScreen({
         {/* STATION 5: Scientists' Proof + Interactive Slider Simulation + AI More Experiments */}
         {stationIdx === 4 && (
           <div className="space-y-6">
-            <div className="text-xs font-semibold text-blue-700">المحطة 5 · برهان العلماء وجرّبها بنفسك</div>
+            <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 5 · برهان العلماء وجرّبها بنفسك', notation)}</div>
             <h2 className="font-display text-xl font-bold text-slate-900">
               كيف أثبت العلماء صحة الفكرة وما معنى رموزها؟
             </h2>
@@ -657,9 +657,9 @@ export function LessonPlayerScreen({
                   <h4 className="text-xs font-bold text-slate-700">تجارب إضافية مقترحة لك:</h4>
                   {aiExperiments.map((exp, idx) => (
                     <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-1.5">
-                      <div className="text-sm font-bold text-slate-900">{exp.title}</div>
-                      <p className="text-xs text-slate-700">{exp.instruction}</p>
-                      <p className="text-xs font-semibold text-emerald-800">الملاحظة: {exp.observation}</p>
+                      <div className="text-sm font-bold text-slate-900">{formatMathText(exp.title, notation)}</div>
+                      <p className="text-xs text-slate-700">{formatMathText(exp.instruction, notation)}</p>
+                      <p className="text-xs font-semibold text-emerald-800">الملاحظة: {formatMathText(exp.observation, notation)}</p>
                     </div>
                   ))}
                 </div>
@@ -673,7 +673,7 @@ export function LessonPlayerScreen({
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-semibold text-blue-700">المحطة 6 · أين يعيش هذا القانون؟</div>
+                <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 6 · أين يعيش هذا القانون؟', notation)}</div>
                 <h2 className="font-display text-2xl font-bold text-slate-900">
                   تطبيقات في الحياة والتكنولوجيا وتخصصك
                 </h2>
@@ -693,7 +693,7 @@ export function LessonPlayerScreen({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {lesson.applications.map((app, idx) => (
                 <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-2">
-                  <div className="text-xs font-semibold text-blue-700">{app.context}</div>
+                  <div className="text-xs font-semibold text-blue-700">{formatMathText(app.context, notation)}</div>
                   <h3 className="font-display text-base font-bold text-slate-900">{formatMathText(app.title, notation)}</h3>
                   <p className="text-sm leading-relaxed text-slate-600">{formatMathText(app.explanation, notation)}</p>
                 </div>
@@ -712,9 +712,9 @@ export function LessonPlayerScreen({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {aiMajorApps.map((app, idx) => (
                     <div key={idx} className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-1.5">
-                      <div className="text-xs font-semibold text-emerald-800">{app.context}</div>
-                      <div className="text-sm font-bold text-slate-900">{app.title}</div>
-                      <p className="text-xs leading-relaxed text-slate-700">{app.explanation}</p>
+                      <div className="text-xs font-semibold text-emerald-800">{formatMathText(app.context, notation)}</div>
+                      <div className="text-sm font-bold text-slate-900">{formatMathText(app.title, notation)}</div>
+                      <p className="text-xs leading-relaxed text-slate-700">{formatMathText(app.explanation, notation)}</p>
                     </div>
                   ))}
                 </div>
@@ -728,7 +728,7 @@ export function LessonPlayerScreen({
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-semibold text-blue-700">المحطة 7 · التمارين المتدرجة بالتغيير البسيط</div>
+                <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 7 · التمارين المتدرجة بالتغيير البسيط', notation)}</div>
                 <h2 className="font-display text-xl font-bold text-slate-900">
                   درّب عينك على التقاط الفرق الدقيق ({formatMathText(`${exerciseIdx + 1} / ${allExercises.length}`, notation)})
                 </h2>
@@ -871,7 +871,7 @@ export function LessonPlayerScreen({
               <span>
                 {coreFiveDone
                   ? 'أكملت التمارين الأساسية الخمسة! يمكنك الانتقال للمرسّخ البصري.'
-                  : 'جرّب حل التمارين من 1 إلى 5 لاكتشاف الفروق الدقيقة.'}
+                  : formatMathText('جرّب حل التمارين من 1 إلى 5 لاكتشاف الفروق الدقيقة.', notation)}
               </span>
               {exerciseIdx + 1 < allExercises.length && (
                 <button
@@ -889,10 +889,10 @@ export function LessonPlayerScreen({
         {/* STATION 8: Final Visual Anchor */}
         {stationIdx === 7 && (
           <div className="space-y-6">
-            <div className="text-xs font-semibold text-blue-700">المحطة 8 · المرسّخ البصري ليلة الامتحان</div>
+            <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 8 · المرسّخ البصري ليلة الامتحان', notation)}</div>
             <div className="space-y-2">
               <h2 className="font-display text-2xl font-bold text-slate-900">
-                {lesson.visualAnchor.title}
+                {formatMathText(lesson.visualAnchor.title, notation)}
               </h2>
               <p className="text-base font-bold text-blue-800">
                 {formatMathText(lesson.visualAnchor.mnemonicPhrase, notation)}

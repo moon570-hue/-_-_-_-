@@ -61,6 +61,10 @@ export interface QuizQuestion {
   explanation: string;
 }
 
+export interface MasteryQuestion extends QuizQuestion {
+  difficulty: 'medium' | 'hard';
+}
+
 export interface ExerciseItem {
   id: string;
   prompt: string;
@@ -160,6 +164,12 @@ export interface UserProfile {
   notation: NotationMode;
 }
 
+export interface QuickTestQuestionResult {
+  question: QuizQuestion;
+  selectedIndex: number;
+  isCorrect: boolean;
+}
+
 export interface QuickTestSummary {
   scoreOutOf100: number;
   correctCount: number;
@@ -170,4 +180,6 @@ export interface QuickTestSummary {
     question: QuizQuestion;
     selectedIndex: number;
   }[];
+  questionResults?: QuickTestQuestionResult[];
+  timedOut?: boolean;
 }

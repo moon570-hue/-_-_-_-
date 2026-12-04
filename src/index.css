@@ -67,3 +67,31 @@ input[type='range'].math-slider::-moz-range-thumb {
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
   cursor: pointer;
 }
+
+/* Visible horizontal scrollbar and track for progression roadmap */
+.pathway-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #e2e8f0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pathway-scrollbar::-webkit-scrollbar {
+  height: 8px;
+}
+
+.pathway-scrollbar::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 9999px;
+  border: 1px solid #e2e8f0;
+}
+
+.pathway-scrollbar::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 9999px;
+  border: 1px solid #f1f5f9;
+}
+
+.pathway-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+

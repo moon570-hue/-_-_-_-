@@ -1,11 +1,37 @@
 import type {
   ComboQuestion,
   LessonData,
+  MasteryQuestion,
+  QuickTestQuestionResult,
   QuickTestSummary,
   QuizQuestion,
   UnitData,
   UnitStatus,
 } from '../types';
+import {
+  LEVEL_MASTERY_PASS_SCORE,
+  LEVEL_MASTERY_QUESTION_COUNT,
+  LEVEL_MASTERY_QUESTIONS,
+} from '../data/levelMasteryQuestions';
+
+export { LEVEL_MASTERY_PASS_SCORE, LEVEL_MASTERY_QUESTION_COUNT };
+
+const LEVEL_ORDINAL_NAMES: Record<number, string> = {
+  1: 'المستوى الأول',
+  2: 'المستوى الثاني',
+  3: 'المستوى الثالث',
+  4: 'المستوى الرابع',
+  5: 'المستوى الخامس',
+  6: 'المستوى السادس',
+};
+
+export function getLevelLabel(levelId: number): string {
+  return LEVEL_ORDINAL_NAMES[levelId] ?? `المستوى ${levelId}`;
+}
+
+export function getLevelTopicTitle(unitTitle: string): string {
+  return unitTitle.replace(/^الوحدة\s*[0-9٠-٩]+\s*[:：\-—]\s*/u, '').trim();
+}
 
 export function scoreQuickTest(
   answers: Record<string, number>,
@@ -15,16 +41,24 @@ export function scoreQuickTest(
   const totalCount = questions.length;
   let correctCount = 0;
   const wrongItems: { question: QuizQuestion; selectedIndex: number }[] = [];
+  const questionResults: QuickTestQuestionResult[] = [];
   const unitWrongCounts: Record<number, number> = {};
 
   for (const q of questions) {
-    const selected = answers[q.id];
-    if (selected === q.correctIndex) {
+    const rawSelected = answers[q.id];
+    const selectedIndex = typeof rawSelected === 'number' ? rawSelected : -1;
+    const isCorrect = selectedIndex === q.correctIndex;
+    questionResults.push({
+      question: q,
+      selectedIndex,
+      isCorrect,
+    });
+    if (isCorrect) {
       correctCount += 1;
     } else {
       wrongItems.push({
         question: q,
-        selectedIndex: typeof selected === 'number' ? selected : -1,
+        selectedIndex,
       });
       unitWrongCounts[q.unitId] = (unitWrongCounts[q.unitId] ?? 0) + 1;
     }
@@ -49,6 +83,95 @@ export function scoreQuickTest(
     weakUnitIds,
     masteredUnitIds,
     wrongItems,
+    questionResults,
+  };
+}
+
+export function buildShuffledQuickTestQuestions(
+  allLessons: LessonData[],
+  previousQuestions: QuizQuestion[] = [],
+  rng: () => number = Math.random
+): QuizQuestion[] {
+  const picked = allLessons.map((lesson) => {
+    const prevForLesson = previousQuestions.filter((q) => q.lessonId === lesson.id);
+    const nonRepeating = lesson.skipQuestions.filter((candidate) => {
+      return !prevForLesson.some(
+        (prev) => prev.id === candidate.id || prev.prompt.includes(candidate.prompt)
+      );
+    });
+    const pool = nonRepeating.length > 0 ? nonRepeating : lesson.skipQuestions;
+    const chosenIdx = Math.min(pool.length - 1, Math.floor(rng() * pool.length));
+    return {
+      lesson,
+      question: pool[chosenIdx],
+    };
+  });
+
+  // Fisher-Yates shuffle
+  const shuffled = [...picked];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = shuffled[i];
+    shuffled[i] = shuffled[j];
+    shuffled[j] = tmp;
+  }
+
+  return shuffled.map(({ lesson, question }, idx) => ({
+    id: `qt-${question.id}`,
+    unitId: lesson.unitId,
+    lessonId: lesson.id,
+    prompt: `س${idx + 1} (${lesson.title.split(':')[0]}): ${question.prompt}`,
+    options: question.options,
+    correctIndex: question.correctIndex,
+    explanation: question.explanation,
+  }));
+}
+
+function shuffleWithRng<T>(items: T[], rng: () => number): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
+export function buildLevelMasteryQuestions(
+  unitId: number,
+  previousQuestionIds: string[] = [],
+  count: number = LEVEL_MASTERY_QUESTION_COUNT,
+  rng: () => number = Math.random
+): MasteryQuestion[] {
+  const pool = LEVEL_MASTERY_QUESTIONS[unitId] ?? [];
+  if (pool.length === 0) return [];
+
+  const prevSet = new Set(previousQuestionIds);
+  const unseen = shuffleWithRng(
+    pool.filter((q) => !prevSet.has(q.id)),
+    rng
+  );
+  const seen = shuffleWithRng(
+    pool.filter((q) => prevSet.has(q.id)),
+    rng
+  );
+
+  const selected = [...unseen, ...seen].slice(0, Math.min(count, pool.length));
+  return shuffleWithRng(selected, rng);
+}
+
+export function evaluateLevelMastery(
+  correctCount: number,
+  totalCount: number = LEVEL_MASTERY_QUESTION_COUNT
+): { passed: boolean; percentage: number; requiredScore: number } {
+  const safeTotal = Math.max(1, totalCount);
+  const requiredScore = Math.min(safeTotal, LEVEL_MASTERY_PASS_SCORE);
+  const percentage = Math.round((correctCount / safeTotal) * 100);
+  return {
+    passed: correctCount >= requiredScore,
+    percentage,
+    requiredScore,
   };
 }
 

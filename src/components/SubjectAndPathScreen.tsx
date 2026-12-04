@@ -19,7 +19,7 @@ export function SubjectAndPathScreen({
   onStartFromZero,
   onStartQuickTest,
 }: SubjectAndPathScreenProps) {
-  const [internalSubject, setInternalSubject] = useState<'math' | null>(null);
+  const [internalSubject, setInternalSubject] = useState<'math' | null>('math');
   const selectedSubject = controlledSubject !== undefined ? controlledSubject : internalSubject;
 
   function setSelectedSubject(subject: 'math') {
@@ -44,25 +44,38 @@ export function SubjectAndPathScreen({
         </p>
       </div>
 
-      {/* Step A: Side-by-side balanced two-column subject cards (RTL: Math on right, Physics on left) */}
-      <div dir="rtl" className="grid grid-cols-2 gap-3 sm:gap-5">
+      {/* Core Subject Cards (clean light-card UI style; RTL: Math on right, Physics on left) */}
+      <div dir="rtl" className="grid grid-cols-2 gap-3 sm:gap-5 items-stretch">
         {/* Right Card: Mathematics */}
         <button
           type="button"
           onClick={() => setSelectedSubject('math')}
           aria-pressed={selectedSubject === 'math'}
-          className={`group flex h-full flex-col items-center justify-between gap-3 rounded-2xl border p-4 sm:p-6 text-center transition-all cursor-pointer ${
+          className={`group relative flex h-full flex-col items-center justify-between gap-3 rounded-2xl border p-4 sm:p-6 text-center transition-all cursor-pointer ${
             selectedSubject === 'math'
-              ? 'border-blue-400 bg-slate-900 text-white ring-2 ring-blue-500/35 shadow-lg'
-              : 'border-slate-800 bg-slate-900 text-white hover:border-blue-400/70 hover:bg-slate-900/95 shadow-sm'
+              ? 'border-blue-600 bg-blue-50/75 text-slate-900 ring-1 ring-blue-600/25 shadow-xs'
+              : 'border-slate-200 bg-white text-slate-900 hover:border-blue-300 hover:bg-slate-50/70 shadow-xs'
           }`}
         >
+          <span
+            aria-hidden="true"
+            className={`absolute top-3.5 left-3.5 sm:top-4 sm:left-4 flex h-4 w-4 items-center justify-center rounded-full border transition-colors ${
+              selectedSubject === 'math'
+                ? 'border-blue-600 bg-blue-600'
+                : 'border-slate-300 bg-white group-hover:border-slate-400'
+            }`}
+          >
+            {selectedSubject === 'math' && (
+              <span className="h-1.5 w-1.5 rounded-full bg-white" />
+            )}
+          </span>
+
           <div className="flex flex-col items-center gap-2.5">
             <div
               className={`flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl border transition-colors ${
                 selectedSubject === 'math'
-                  ? 'border-blue-400/50 bg-blue-500/20 text-blue-300'
-                  : 'border-slate-700 bg-slate-800/90 text-blue-300 group-hover:border-blue-400/40'
+                  ? 'border-blue-200 bg-white text-blue-700 shadow-xs'
+                  : 'border-slate-200 bg-slate-50 text-blue-700 group-hover:border-blue-200'
               }`}
             >
               {/* Appealing Math / Geometry Icon (Compass, Triangle & Pi/Curve) */}
@@ -78,16 +91,16 @@ export function SubjectAndPathScreen({
                   strokeWidth="2.2"
                   strokeLinejoin="round"
                   fill="currentColor"
-                  fillOpacity="0.14"
+                  fillOpacity="0.1"
                 />
                 <path
                   d="M23 28V22H29"
-                  stroke="#fbbf24"
+                  stroke="#d97706"
                   strokeWidth="1.9"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
-                <circle cx="13.5" cy="12" r="4.5" stroke="#fbbf24" strokeWidth="2" />
+                <circle cx="13.5" cy="12" r="4.5" stroke="#d97706" strokeWidth="2" />
                 <path
                   d="M8.5 19.5C11.2 17 15.8 17 18.5 19.5"
                   stroke="currentColor"
@@ -97,16 +110,24 @@ export function SubjectAndPathScreen({
               </svg>
             </div>
 
-            <span className="text-[11px] sm:text-xs font-semibold text-emerald-300">
+            <span className="text-[11px] sm:text-xs font-semibold text-emerald-700">
               متاح الآن · ٦ وحدات
             </span>
           </div>
 
           <div className="space-y-1.5">
-            <h2 className="font-display text-base sm:text-xl font-bold text-white">
+            <h2
+              className={`font-display text-base sm:text-xl font-bold ${
+                selectedSubject === 'math' ? 'text-blue-950' : 'text-slate-900'
+              }`}
+            >
               الرياضيات
             </h2>
-            <p className="text-[11.5px] sm:text-sm leading-relaxed text-slate-300">
+            <p
+              className={`text-[11.5px] sm:text-sm leading-relaxed ${
+                selectedSubject === 'math' ? 'text-blue-900/80' : 'text-slate-600'
+              }`}
+            >
               من قصة الأعداد والجذور إلى الدوال واللوغاريتمات والمثلثات وبوابة التفاضل.
             </p>
           </div>
@@ -115,10 +136,10 @@ export function SubjectAndPathScreen({
         {/* Left Card: Physics (Coming Soon) */}
         <div
           aria-disabled="true"
-          className="flex h-full flex-col items-center justify-between gap-3 rounded-2xl border border-slate-800/80 bg-slate-900/80 p-4 sm:p-6 text-center text-slate-200 opacity-85 shadow-sm cursor-not-allowed"
+          className="flex h-full flex-col items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/85 p-4 sm:p-6 text-center text-slate-500 opacity-85 shadow-xs cursor-not-allowed"
         >
           <div className="flex flex-col items-center gap-2.5">
-            <div className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl border border-slate-700/80 bg-slate-800/80 text-amber-300">
+            <div className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl border border-slate-200 bg-white/85 text-slate-400">
               {/* Appealing Physics / Atom Icon */}
               <svg
                 viewBox="0 0 36 36"
@@ -150,127 +171,173 @@ export function SubjectAndPathScreen({
                   rx="12.5"
                   ry="5"
                   transform="rotate(90 18 18)"
-                  stroke="#94a3b8"
+                  stroke="#cbd5e1"
                   strokeWidth="1.7"
-                  strokeOpacity="0.8"
                 />
                 <circle cx="18" cy="18" r="2.7" fill="currentColor" />
               </svg>
             </div>
 
-            <span className="text-[11px] sm:text-xs font-semibold text-amber-300">
+            <span className="text-[11px] sm:text-xs font-semibold text-amber-700">
               قريباً
             </span>
           </div>
 
           <div className="space-y-1.5">
-            <h2 className="font-display text-base sm:text-xl font-bold text-slate-100">
+            <h2 className="font-display text-base sm:text-xl font-bold text-slate-700">
               الفيزياء
             </h2>
-            <p className="text-[11.5px] sm:text-sm leading-relaxed text-slate-400">
+            <p className="text-[11.5px] sm:text-sm leading-relaxed text-slate-500">
               الحركة والقوى والكهرباء بأسلوب بصري هندسي — يجري تجهيزها قريباً.
             </p>
           </div>
         </div>
       </div>
 
-      {/* Step B: Notation Choice + Path Selection after clicking Math */}
-      {selectedSubject === 'math' && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 space-y-8">
-          {/* Notation Switcher */}
-          <div className="space-y-3">
+      {/* Step B: Notation Choice First + Starting Path Selection */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 space-y-8 shadow-xs">
+        {/* Notation Switcher */}
+        <div className="space-y-4">
+          <div className="space-y-1.5">
             <h2 className="font-display text-lg font-bold text-slate-900">
               أولاً: اختر لغة الأرقام والرموز الرياضية
             </h2>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm leading-relaxed text-slate-600">
               بما أن المدارس العربية تختلف عن محاضرات الجامعة، اختر الطريقة التي تفضل رؤية المعادلات بها (ويمكنك تغييرها في أي وقت):
             </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => onUpdateNotation('EN')}
-                className={`flex min-h-[56px] flex-col items-start justify-center rounded-xl border px-4 py-3 text-right transition-colors ${
-                  user.notation === 'EN'
-                    ? 'border-blue-700 bg-blue-50 text-blue-950'
-                    : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                <span className="font-math text-sm font-bold" dir="ltr">
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 items-stretch">
+            <button
+              type="button"
+              aria-pressed={user.notation === 'EN'}
+              onClick={() => onUpdateNotation('EN')}
+              className={`group flex h-full w-full flex-col justify-start gap-2.5 rounded-xl border p-4 sm:p-5 text-right transition-all cursor-pointer ${
+                user.notation === 'EN'
+                  ? 'border-blue-600 bg-blue-50/80 text-blue-950 ring-1 ring-blue-600/25 shadow-xs'
+                  : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50/70'
+              }`}
+            >
+              <div className="flex w-full items-center justify-between gap-3">
+                <span
+                  className={`font-math text-sm font-bold leading-6 min-h-6 flex items-center ${
+                    user.notation === 'EN' ? 'text-blue-950' : 'text-slate-900'
+                  }`}
+                  dir="ltr"
+                >
                   x, y, sin, log · 1, 2, 3
                 </span>
-                <span className="mt-1 text-xs text-slate-600">
-                  الرموز والأرقام الإنجليزية (ننصح بها لطلاب الهندسة والتقنية)
+                <span
+                  aria-hidden="true"
+                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                    user.notation === 'EN'
+                      ? 'border-blue-600 bg-blue-600'
+                      : 'border-slate-300 bg-white group-hover:border-slate-400'
+                  }`}
+                >
+                  {user.notation === 'EN' && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                  )}
                 </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onUpdateNotation('AR')}
-                className={`flex min-h-[56px] flex-col items-start justify-center rounded-xl border px-4 py-3 text-right transition-colors ${
-                  user.notation === 'AR'
-                    ? 'border-blue-700 bg-blue-50 text-blue-950'
-                    : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+              </div>
+              <span
+                className={`text-xs leading-relaxed ${
+                  user.notation === 'EN' ? 'text-blue-900/80' : 'text-slate-600'
                 }`}
               >
-                <span className="font-math text-sm font-bold">
+                الرموز والأرقام الإنجليزية (ننصح بها لطلاب الهندسة والتقنية)
+              </span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={user.notation === 'AR'}
+              onClick={() => onUpdateNotation('AR')}
+              className={`group flex h-full w-full flex-col justify-start gap-2.5 rounded-xl border p-4 sm:p-5 text-right transition-all cursor-pointer ${
+                user.notation === 'AR'
+                  ? 'border-blue-600 bg-blue-50/80 text-blue-950 ring-1 ring-blue-600/25 shadow-xs'
+                  : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50/70'
+              }`}
+            >
+              <div className="flex w-full items-center justify-between gap-3">
+                <span
+                  className={`font-math text-sm font-bold leading-6 min-h-6 flex items-center ${
+                    user.notation === 'AR' ? 'text-blue-950' : 'text-slate-900'
+                  }`}
+                >
                   س، ص، جا، لو · ١، ٢، ٣
                 </span>
-                <span className="mt-1 text-xs text-slate-600">
-                  الرموز والأرقام العربية (للفهم السريع بلغة المدرسة)
+                <span
+                  aria-hidden="true"
+                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                    user.notation === 'AR'
+                      ? 'border-blue-600 bg-blue-600'
+                      : 'border-slate-300 bg-white group-hover:border-slate-400'
+                  }`}
+                >
+                  {user.notation === 'AR' && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                  )}
                 </span>
-              </button>
-            </div>
-          </div>
-
-          <hr className="border-slate-100" />
-
-          {/* Start Path */}
-          <div className="space-y-3">
-            <h2 className="font-display text-lg font-bold text-slate-900">
-              ثانياً: كيف تحب أن تبدأ؟
-            </h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={onStartFromZero}
-                className="flex flex-col items-start justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-5 text-right hover:border-blue-600 hover:bg-blue-50/40 transition-colors"
+              </div>
+              <span
+                className={`text-xs leading-relaxed ${
+                  user.notation === 'AR' ? 'text-blue-900/80' : 'text-slate-600'
+                }`}
               >
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
-                    <Compass className="h-5 w-5 text-emerald-700" />
-                    <span>البدء من الصفر</span>
-                  </div>
-                  <p className="text-sm text-slate-600">
-                    ادخل مباشرة إلى خريطة المستويات لتكتشف قصة الأعداد من البداية بأسلوب ممتع.
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
-                  افتح المستويات الآن <ArrowLeft className="h-3.5 w-3.5" />
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onStartQuickTest}
-                className="flex flex-col items-start justify-between gap-4 rounded-xl border border-blue-200 bg-blue-50/50 p-5 text-right hover:border-blue-700 hover:bg-blue-50 transition-colors"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
-                    <Zap className="h-5 w-5 text-blue-700" />
-                    <span>اختبار سريع (١٤ سؤالاً)</span>
-                  </div>
-                  <p className="text-sm text-slate-600">
-                    سؤال واحد من كل درس في الفهرس؛ يحدد نتيجتك من ١٠٠ والمستويات التي تحتاج تعزيزاً فقط.
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700">
-                  ابدأ الاختبار السريع <ArrowLeft className="h-3.5 w-3.5" />
-                </span>
-              </button>
-            </div>
+                الرموز والأرقام العربية (للفهم السريع بلغة المدرسة)
+              </span>
+            </button>
           </div>
-        </section>
-      )}
+        </div>
+
+        <hr className="border-slate-100" />
+
+        {/* Start Path */}
+        <div className="space-y-4">
+          <h2 className="font-display text-lg font-bold text-slate-900">
+            ثانياً: كيف تحب أن تبدأ؟
+          </h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 items-stretch">
+            <button
+              type="button"
+              onClick={onStartFromZero}
+              className="flex h-full flex-col items-start justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-5 text-right hover:border-blue-600 hover:bg-blue-50/40 transition-colors cursor-pointer"
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
+                  <Compass className="h-5 w-5 text-emerald-700" />
+                  <span>البدء من الصفر</span>
+                </div>
+                <p className="text-sm text-slate-600">
+                  ادخل مباشرة إلى خريطة المستويات لتكتشف قصة الأعداد من البداية بأسلوب ممتع.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+                افتح المستويات الآن <ArrowLeft className="h-3.5 w-3.5" />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onStartQuickTest}
+              className="flex h-full flex-col items-start justify-between gap-4 rounded-xl border border-blue-200 bg-blue-50/50 p-5 text-right hover:border-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
+                  <Zap className="h-5 w-5 text-blue-700" />
+                  <span>اختبار سريع (١٤ سؤالاً)</span>
+                </div>
+                <p className="text-sm text-slate-600">
+                  سؤال واحد من كل درس في الفهرس؛ يحدد نتيجتك من ١٠٠ والمستويات التي تحتاج تعزيزاً فقط.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700">
+                ابدأ الاختبار السريع <ArrowLeft className="h-3.5 w-3.5" />
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
     </main>
   );
 }

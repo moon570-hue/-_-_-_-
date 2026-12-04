@@ -205,7 +205,7 @@ export const ALL_UNITS: UnitData[] = [
         options: ['{x}^2 - 9 والحل ±3', '{x}^2 - 6{x} + 9 والحل {x} = 3 فقط', '{x}^2 + 6{x} + 9 والحل -3'],
         correctIndex: 1,
         involvedLessons: [
-          { lessonId: 5, role: 'المستطيلان 2ab' },
+          { lessonId: 5, role: 'المستطيلان 2{a}{b}' },
           { lessonId: 4, role: 'حل المعادلة' },
         ],
         weakLessonIdOnFail: 5,

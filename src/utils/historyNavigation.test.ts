@@ -7,6 +7,7 @@ import {
   createRoute,
   createSeededInitialStack,
   findBackDeltaToPredicate,
+  findForwardDeltaToPredicate,
   isValidHistoryRoute,
   pushRouteToStack,
   replaceRouteInStack,
@@ -109,4 +110,45 @@ test('seeds onboarding entry behind initial index screen so back button from ind
   const afterBack = applyPopStateToStack(seeded, seeded.entries[0], indexRoute);
   assert.equal(afterBack.activeRoute.screen, 'onboarding');
   assert.equal(afterBack.stack.cursor, 0);
+});
+
+test('finds exact one-step backward and forward deltas across visited sequence', () => {
+  const step1 = createRoute({ screen: 'onboarding', onboardingStep: 'ready' }, 2);
+  let stack = createHistoryStackState(step1);
+  stack = pushRouteToStack(stack, { screen: 'subject', subjectStep: 'path' }).stack;
+  stack = pushRouteToStack(stack, { screen: 'index', indexSubView: 'none' }).stack;
+
+  // At end of sequence: can go back 1, cannot go forward
+  assert.equal(findBackDeltaToPredicate(stack, (r) => !r.isExitSentinel), -1);
+  assert.equal(findForwardDeltaToPredicate(stack, (r) => !r.isExitSentinel), null);
+
+  // Step back one to subject: can go back 1 and forward 1
+  stack = applyPopStateToStack(stack, stack.entries[1], step1).stack;
+  assert.equal(stack.cursor, 1);
+  assert.equal(findBackDeltaToPredicate(stack, (r) => !r.isExitSentinel), -1);
+  assert.equal(findForwardDeltaToPredicate(stack, (r) => !r.isExitSentinel), 1);
+
+  // Step back one to start (onboarding): cannot go back, can go forward 1
+  stack = applyPopStateToStack(stack, stack.entries[0], step1).stack;
+  assert.equal(stack.cursor, 0);
+  assert.equal(findBackDeltaToPredicate(stack, (r) => !r.isExitSentinel), null);
+  assert.equal(findForwardDeltaToPredicate(stack, (r) => !r.isExitSentinel), 1);
+});
+
+test('skips synthetic bridge entries when stepping back from directly opened index screen', () => {
+  const indexRoute = createRoute({ screen: 'index', expandedUnitId: 1 }, 1);
+  let stack = createSeededInitialStack(indexRoute);
+
+  // At seeded index without prior visited steps, back arrow has no visited step
+  assert.equal(
+    findBackDeltaToPredicate(stack, (r) => !r.isExitSentinel && !r.isSyntheticBridge),
+    null
+  );
+
+  // After visiting subject then returning to index, back arrow steps 1 position to subject (not onboarding)
+  stack = pushRouteToStack(stack, { screen: 'subject', subjectStep: 'path' }).stack;
+  stack = pushRouteToStack(stack, { screen: 'index', indexSubView: 'none' }).stack;
+  const delta = findBackDeltaToPredicate(stack, (r) => !r.isExitSentinel && !r.isSyntheticBridge);
+  assert.equal(delta, -1);
+  assert.equal(stack.entries[stack.cursor + delta!].screen, 'subject');
 });

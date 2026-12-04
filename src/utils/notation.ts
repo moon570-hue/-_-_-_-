@@ -15,12 +15,17 @@ const TOKEN_MAP: Record<string, { EN: string; AR: string }> = {
   '{y}': { EN: 'y', AR: 'ص' },
   '{a}': { EN: 'a', AR: 'أ' },
   '{b}': { EN: 'b', AR: 'ب' },
+  '{c}': { EN: 'c', AR: 'جـ' },
   '{n}': { EN: 'n', AR: 'ن' },
   '{f}': { EN: 'f', AR: 'ق' },
+  '{g}': { EN: 'g', AR: 'ل' },
   '{m}': { EN: 'm', AR: 'م' },
   '{r}': { EN: 'r', AR: 'نق' },
   '{e}': { EN: 'e', AR: 'هـ' },
   '{d}': { EN: 'd', AR: 'د' },
+  '{t}': { EN: 't', AR: 'ز' },
+  '{h}': { EN: 'h', AR: 'ه' },
+  '{u}': { EN: 'u', AR: 'ع' },
   '{sin}': { EN: 'sin', AR: 'جا' },
   '{cos}': { EN: 'cos', AR: 'جتا' },
   '{tan}': { EN: 'tan', AR: 'ظا' },
@@ -41,6 +46,8 @@ export function formatMathText(text: string, mode: NotationMode): string {
   }
   if (mode === 'AR') {
     result = toArabicDigits(result);
+  } else {
+    result = toEnglishDigits(result);
   }
   result = result.replace(/([0-9٠-٩]+°)/g, '\u2066$1\u2069');
   return result;

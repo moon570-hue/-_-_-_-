@@ -35,7 +35,7 @@ export const LESSONS_PART_2: LessonData[] = [
       finalAnswer: '{e}^2',
     },
     proofExplanation:
-      'لو حسبنا (1 + 1/{n})^{n}: عند n=1 يعطي 2. عند n=2 يعطي 2.25. عند n=12 يعطي 2.613. عند n=1000 يعطي 2.7169. ومع كبر n إلى اللانهاية تقفز الخانات البعيدة فقط ويستقر العدد عند 2.7182818...',
+      'لو حسبنا (1 + 1/{n})^{n}: عند {n}=1 يعطي 2. عند {n}=2 يعطي 2.25. عند {n}=12 يعطي 2.613. عند {n}=1000 يعطي 2.7169. ومع كبر {n} إلى اللانهاية تقفز الخانات البعيدة فقط ويستقر العدد عند 2.7182818...',
     proofSymbols: [
       { symbol: '1/{n}', humanMeaning: 'حصة النمو الصغيرة في كل لحظة زمنية' },
     ],
@@ -97,7 +97,7 @@ export const LESSONS_PART_2: LessonData[] = [
         acceptableAnswers: ['1'],
         displayAnswer: '1',
         steps: ['نجمع الأسس: {e}^({x} - {x}) = {e}^0 = 1'],
-        keypadHints: ['1', '0', 'e', '-'],
+        keypadHints: ['1', '0', '{e}', '-'],
       },
     ],
     visualAnchor: {
@@ -188,10 +188,10 @@ export const LESSONS_PART_2: LessonData[] = [
       { symbol: '{ln}({e}^{x}) = {x}', humanMeaning: 'دالة {ln} تفك قفل {e} وتخرج الأُس حراً' },
     ],
     simulationId: 'log-binary',
-    simulationPrompt: 'جرّب بنفسك: حرّك عدد العناصر في قاعدة البيانات وشاهد كم خطوة يحتاجها البحث الثنائي O({log} n)!',
+    simulationPrompt: 'جرّب بنفسك: حرّك عدد العناصر في قاعدة البيانات وشاهد كم خطوة يحتاجها البحث الثنائي O({log} {n})!',
     applications: [
       {
-        title: 'تعقيد الخوارزميات والبحث الثنائي O(log n)',
+        title: 'تعقيد الخوارزميات والبحث الثنائي O({log} {n})',
         context: 'علوم الحاسوب وهندسة البرمجيات',
         explanation: 'تستطيع البحث في مليار اسم بـ 30 خطوة فقط لأنك تنصف البيانات كل مرة ({log}_2).',
       },
@@ -245,7 +245,7 @@ export const LESSONS_PART_2: LessonData[] = [
         acceptableAnswers: ['7'],
         displayAnswer: '7',
         steps: ['نأخذ {ln} للطرفين فتسقط 7 حرة: {x} = 7'],
-        keypadHints: ['7', '1', '0', 'e'],
+        keypadHints: ['7', '1', '0', '{e}'],
       },
     ],
     visualAnchor: {
@@ -277,7 +277,7 @@ export const LESSONS_PART_2: LessonData[] = [
         id: 'l10-s3',
         unitId: 4,
         lessonId: 10,
-        prompt: 'في الخوارزميات، كم خطوة تقريباً يحتاجها البحث الثنائي O({log}_2 n) في 1024 عنصر؟',
+        prompt: 'في الخوارزميات، كم خطوة تقريباً يحتاجها البحث الثنائي O({log}_2 {n}) في 1024 عنصر؟',
         options: ['512 خطوة', '10 خطوات', '100 خطوة'],
         correctIndex: 1,
         explanation: '2^10 = 1024، إذن {log}_2(1024) = 10 خطوات فقط!',
@@ -331,7 +331,7 @@ export const LESSONS_PART_2: LessonData[] = [
       { symbol: 'θ = s / {r}', humanMeaning: 'الزاوية بالراديان = طول القوس ÷ نصف القطر' },
     ],
     simulationId: 'radian-unroll',
-    simulationPrompt: 'جرّب بنفسك: اسحب شريط الزاوية وشاهد نصف القطر يلتف حول قوس الدائرة حتى يصنع π عند 180°!',
+    simulationPrompt: 'جرّب بنفسك: اسحب شريط الزاوية وشاهد نصف القطر يلتف حول قوس الدائرة حتى يصنع {pi} عند 180°!',
     applications: [
       {
         title: 'سرعة المحركات والعجلات (ω = θ/t)',
@@ -392,7 +392,7 @@ export const LESSONS_PART_2: LessonData[] = [
       },
     ],
     visualAnchor: {
-      title: 'مرسّخ خيط نصف القطر (π = 180°)',
+      title: 'مرسّخ خيط نصف القطر ({pi} = 180°)',
       mnemonicPhrase: 'نصف دائرة = {pi} راديان (180°)! اقسم 180 على رقم المقام لتعرف الزاوية فوراً.',
       ruleSummary: '{pi}/2 = 90° | {pi}/3 = 60° | {pi}/4 = 45° | {pi}/6 = 30°',
       visualType: 'radian-arc',
@@ -736,13 +736,13 @@ export const LESSONS_PART_2: LessonData[] = [
     unitId: 6,
     title: 'المشتقة (عداد السرعة اللحظي) والمتجهات',
     hookSummary: 'كيف يحسب عداد السيارة سرعتك في "لحظة زمنية صفرية"؟ وكيف يجمع المهندس القوى كمتجهات؟',
-    dryLaw: "{f}'({x}) = {lim}_{Δ{x}→0} ({f}({x}+Δ{x}) - {f}({x})) / Δ{x}   |   d/d{x}({x}^{n}) = {n}{x}^({n}-1)",
+    dryLaw: "{f}'({x}) = {lim}_{Δ{x}→0} ({f}({x}+Δ{x}) - {f}({x})) / Δ{x}   |   {d}/{d}{x}({x}^{n}) = {n}{x}^({n}-1)",
     drySubtitle: 'المشتقة اللحظية ومدخل المتجهات الهندسية',
     dryRecallPrompt: 'ما مشتقة الدالة {f}({x}) = {x}^3؟',
     dryRecallOptions: ['{x}^2', '3{x}^2', '3{x}^3'],
     dryRecallCorrectIndex: 1,
     symbolGlossary: [
-      { symbol: "{f}'({x}) أو dy/dx", humanMeaning: 'عداد السرعة اللحظي (ميل المماس عند تلك النقطة)' },
+      { symbol: "{f}'({x}) أو {d}{y}/{d}{x}", humanMeaning: 'عداد السرعة اللحظي (ميل المماس عند تلك النقطة)' },
       { symbol: 'Δ{x} → 0', humanMeaning: 'جعل الفترة الزمنية صغيرة جداً مثل رمشة عين دون أن تساوي صفراً' },
       { symbol: 'Vector (v)', humanMeaning: 'سهم يجمع مقداراً مع اتجاه، يُحلل إلى مركبة أفقية ورأسية' },
     ],
@@ -770,7 +770,7 @@ export const LESSONS_PART_2: LessonData[] = [
     proofExplanation:
       'لـ {f}({x}) = {x}^2: نحسب ({f}({x}+Δ{x}) - {f}({x})) / Δ{x} = (({x}+Δ{x})^2 - {x}^2)/Δ{x} = (2{x}Δ{x} + (Δ{x})^2)/Δ{x} = 2{x} + Δ{x}. عندما يؤول Δ{x} إلى الصفر يتبقى 2{x} بالضبط!',
     proofSymbols: [
-      { symbol: 'dy / dx', humanMeaning: 'نسبة تغير y الصغير جداً بالنسبة لتغير x الصغير جداً' },
+      { symbol: '{d}{y} / {d}{x}', humanMeaning: 'نسبة تغير {y} الصغير جداً بالنسبة لتغير {x} الصغير جداً' },
     ],
     simulationId: 'derivative-car',
     simulationPrompt: 'جرّب بنفسك: قلّص الزمن Δ{x} نحو الصفر وشاهد القاطع يتحول إلى مماس يلامس المنحنى في لحظة واحدة!',
@@ -836,7 +836,7 @@ export const LESSONS_PART_2: LessonData[] = [
     visualAnchor: {
       title: 'مرسّخ عداد السرعة اللحظي',
       mnemonicPhrase: 'نزل الأُس، اطرح 1، ومشتقة الثابت صفر! والمتجه يحلَّل بـ {cos} أفقياً و {sin} رأسياً.',
-      ruleSummary: "d/d{x}({x}^{n}) = {n}{x}^({n}-1) — الآن أنت جاهز لأول محاضرة تفاضل وفيزياء في الجامعة!",
+      ruleSummary: '{d}/{d}{x}({x}^{n}) = {n}{x}^({n}-1) — الآن أنت جاهز لأول محاضرة تفاضل وفيزياء في الجامعة!',
       visualType: 'tangent-speed',
     },
     skipQuestions: [

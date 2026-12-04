@@ -172,7 +172,7 @@ export function VisualAnchorGraphic({ type, notation }: VisualAnchorGraphicProps
         <svg viewBox="0 0 340 110" className="w-full max-w-[340px]" aria-label="مرسخ دوران الروبوت 180 درجة">
           <line x1="25" y1="75" x2="315" y2="75" stroke="#94A3B8" strokeWidth="2" />
           <circle cx="170" cy="75" r="5" fill="#0F172A" />
-          <text x="170" y="96" textAnchor="middle" fontSize="12" fill="#475569">0</text>
+          <text x="170" y="96" textAnchor="middle" fontSize="12" fill="#475569">{formatMathText('0', notation)}</text>
           <path d="M 170 50 C 120 15, 75 25, 75 55" fill="none" stroke="#D97706" strokeWidth="2.5" strokeDasharray="4 3" />
           <path d="M 75 55 C 75 20, 265 20, 265 55" fill="none" stroke="#059669" strokeWidth="2.5" />
           <text x="90" y="22" textAnchor="middle" fontSize="11" fontWeight="700" fill="#D97706">
@@ -223,7 +223,7 @@ export function VisualAnchorGraphic({ type, notation }: VisualAnchorGraphicProps
         {type === 'log-question' && formatMathText('{log}_{b}({a}) = {c}  ⇔  {b}^{c} = {a}', notation)}
         {type === 'radian-arc' && formatMathText('180° = {pi} rad  |  s = {r}θ', notation)}
         {type === 'limit-gap' && formatMathText('0/0 ──► حلّل واختصر ──► عوّض', notation)}
-        {type === 'tangent-speed' && formatMathText("d/d{x}({x}^{n}) = {n}{x}^({n}-1)", notation)}
+        {type === 'tangent-speed' && formatMathText('{d}/{d}{x}({x}^{n}) = {n}{x}^({n}-1)', notation)}
       </div>
     </div>
   );
