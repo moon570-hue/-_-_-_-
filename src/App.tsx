@@ -40,8 +40,21 @@ const STORAGE_KEY = 'math_bridge_state_v1';
 const SESSION_HISTORY_KEY = 'math_bridge_history_stack_v1';
 const SESSION_SUMMARY_KEY = 'math_bridge_quick_test_summary_v1';
 const SESSION_QT_QUESTIONS_KEY = 'math_bridge_quick_test_questions_v1';
+const SESSION_QT_IS_RETAKE_KEY = 'math_bridge_quick_test_is_retake_v1';
 
-function loadSessionHistoryStack(hasUser: boolean): HistoryStackState | null {
+function loadSessionPendingQuickTestIsRetake(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return sessionStorage.getItem(SESSION_QT_IS_RETAKE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function loadSessionHistoryStack(
+  hasUser: boolean,
+  persisted?: PersistedState
+): HistoryStackState | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = sessionStorage.getItem(SESSION_HISTORY_KEY);
@@ -64,6 +77,49 @@ function loadSessionHistoryStack(hasUser: boolean): HistoryStackState | null {
     const active = parsed.entries[parsed.cursor];
     if (!active || active.isExitSentinel) return null;
     if (!hasUser && active.screen !== 'onboarding') return null;
+
+    const savedSummary = loadSessionQuickTestSummary();
+    const isLocked = Boolean(persisted?.assessmentLocked || savedSummary?.isRetake);
+    const hasCompletedQT = Boolean(persisted?.hasCompletedQuickTest || savedSummary !== null);
+    const savedQt = loadQuickTestSession();
+    const hasLiveQt = Boolean(savedQt && savedQt.endTimestamp > Date.now());
+
+    if (active.screen === 'quick-test' && (isLocked || (hasCompletedQT && !hasLiveQt))) {
+      const targetScreen: AppScreen = savedSummary ? 'test-results' : 'index';
+      const fallbackRoute = createRoute(
+        {
+          ...active,
+          screen: targetScreen,
+          indexSubView: 'none',
+          openUnitRetestOnIndex: false,
+        },
+        parsed.nextSeq
+      );
+      return {
+        entries: [...parsed.entries.slice(0, parsed.cursor), fallbackRoute],
+        cursor: parsed.cursor,
+        nextSeq: parsed.nextSeq + 1,
+      };
+    }
+
+    if (isLocked && active.indexSubView === 'gap-hunter') {
+      const cleaned = createRoute(
+        {
+          ...active,
+          indexSubView: 'none',
+          openUnitRetestOnIndex: false,
+        },
+        active.seq
+      );
+      const nextEntries = [...parsed.entries];
+      nextEntries[parsed.cursor] = cleaned;
+      return {
+        entries: nextEntries,
+        cursor: parsed.cursor,
+        nextSeq: parsed.nextSeq,
+      };
+    }
+
     return {
       entries: parsed.entries,
       cursor: parsed.cursor,
@@ -103,6 +159,8 @@ function loadSessionQuickTestQuestions(): QuizQuestion[] {
 interface PersistedState {
   user: UserProfile | null;
   hasSelectedNotation?: boolean;
+  hasCompletedQuickTest?: boolean;
+  assessmentLocked?: boolean;
   completedLessonIds: number[];
   masteredUnitIds: number[];
   gapUnitIds: number[];
@@ -121,6 +179,8 @@ function loadInitialState(): PersistedState {
   return {
     user: null,
     hasSelectedNotation: false,
+    hasCompletedQuickTest: false,
+    assessmentLocked: false,
     completedLessonIds: [],
     masteredUnitIds: [],
     gapUnitIds: [],
@@ -175,7 +235,17 @@ function clampOnboardingStep(
   return requested;
 }
 
-function buildInitialRoute(isAutostart: boolean, hasUser: boolean): AppHistoryRoute {
+function buildInitialRoute(
+  isAutostart: boolean,
+  hasUser: boolean,
+  persisted?: PersistedState
+): AppHistoryRoute {
+  const savedSummary = loadSessionQuickTestSummary();
+  const isLocked = Boolean(persisted?.assessmentLocked || savedSummary?.isRetake);
+  const hasCompletedQT = Boolean(persisted?.hasCompletedQuickTest || savedSummary !== null);
+  const savedSession = loadQuickTestSession();
+  const hasLiveQt = Boolean(savedSession && savedSession.endTimestamp > Date.now());
+
   if (typeof window !== 'undefined' && isValidHistoryRoute(window.history.state)) {
     const existing = window.history.state;
     if (isAutostart && existing.screen === 'onboarding') {
@@ -184,6 +254,23 @@ function buildInitialRoute(isAutostart: boolean, hasUser: boolean): AppHistoryRo
     if (!hasUser && !isAutostart && existing.screen !== 'onboarding') {
       return createRoute({ screen: 'onboarding', onboardingStep: 'hero' }, existing.seq);
     }
+    if (existing.screen === 'quick-test' && (isLocked || (hasCompletedQT && !hasLiveQt))) {
+      return createRoute(
+        {
+          ...existing,
+          screen: savedSummary ? 'test-results' : 'index',
+          indexSubView: 'none',
+          openUnitRetestOnIndex: false,
+        },
+        existing.seq
+      );
+    }
+    if (isLocked && existing.indexSubView === 'gap-hunter') {
+      return createRoute(
+        { ...existing, indexSubView: 'none', openUnitRetestOnIndex: false },
+        existing.seq
+      );
+    }
     return existing;
   }
 
@@ -191,7 +278,15 @@ function buildInitialRoute(isAutostart: boolean, hasUser: boolean): AppHistoryRo
     const hash = window.location.hash;
     const qtMatch = /^#quick-test-(\d+)$/.exec(hash);
     if (qtMatch) {
-      const savedSession = loadQuickTestSession();
+      if (isLocked || (hasCompletedQT && !hasLiveQt)) {
+        return createRoute(
+          {
+            screen: savedSummary ? 'test-results' : 'index',
+            expandedUnitId: ALL_UNITS[0]?.id ?? 1,
+          },
+          1
+        );
+      }
       const idx = savedSession
         ? savedSession.currentIdx
         : Math.max(0, Number(qtMatch[1]) - 1);
@@ -255,7 +350,7 @@ export default function App() {
   const [historyStack, setHistoryStack] = useState<HistoryStackState>(() => {
     const loaded = loadInitialState();
     const hasUser = Boolean(loaded.user);
-    const savedStack = !isAutostart ? loadSessionHistoryStack(hasUser) : null;
+    const savedStack = !isAutostart ? loadSessionHistoryStack(hasUser, loaded) : null;
     if (savedStack) {
       const active = savedStack.entries[savedStack.cursor];
       if (active.screen !== 'quick-test') {
@@ -266,7 +361,7 @@ export default function App() {
       }
       return savedStack;
     }
-    const initialRoute = buildInitialRoute(isAutostart, hasUser);
+    const initialRoute = buildInitialRoute(isAutostart, hasUser, loaded);
     if (initialRoute.screen !== 'quick-test') {
       const savedSession = loadQuickTestSession();
       if (savedSession && savedSession.endTimestamp <= Date.now()) {
@@ -290,6 +385,9 @@ export default function App() {
   const [quickTestEndTimestamp, setQuickTestEndTimestamp] = useState<number | undefined>(
     () => loadQuickTestSession()?.endTimestamp
   );
+  const [pendingQuickTestIsRetake, setPendingQuickTestIsRetake] = useState<boolean>(() =>
+    loadSessionPendingQuickTestIsRetake()
+  );
   const [lessonsUnlocked, setLessonsUnlocked] = useState<boolean>(() =>
     Boolean(
       isAutostart ||
@@ -298,6 +396,10 @@ export default function App() {
         state.gapUnitIds.length > 0
     )
   );
+
+  const hasCompletedQuickTest = Boolean(state.hasCompletedQuickTest || quickTestSummary !== null);
+  const isAssessmentLocked = Boolean(state.assessmentLocked || quickTestSummary?.isRetake);
+  const quickTestStartedOrLocked = hasCompletedQuickTest || isAssessmentLocked;
 
   const stackRef = useRef<HistoryStackState>(historyStack);
   stackRef.current = historyStack;
@@ -309,11 +411,16 @@ export default function App() {
   draftRef.current = onboardingDraft;
   const hasTestResultsRef = useRef(Boolean(quickTestSummary));
   hasTestResultsRef.current = Boolean(quickTestSummary);
+  const hasCompletedQuickTestRef = useRef(hasCompletedQuickTest);
+  hasCompletedQuickTestRef.current = hasCompletedQuickTest;
+  const isAssessmentLockedRef = useRef(isAssessmentLocked);
+  isAssessmentLockedRef.current = isAssessmentLocked;
   const canAccessLessonsRef = useRef(
     Boolean(
       state.user &&
         (lessonsUnlocked ||
           quickTestSummary !== null ||
+          isAssessmentLocked ||
           LESSON_LOCKED_SCREENS.has(route.screen))
     )
   );
@@ -321,6 +428,7 @@ export default function App() {
     state.user &&
       (lessonsUnlocked ||
         quickTestSummary !== null ||
+        isAssessmentLocked ||
         LESSON_LOCKED_SCREENS.has(route.screen))
   );
   const hasActivatedSentinelRef = useRef(false);
@@ -672,12 +780,87 @@ export default function App() {
         return;
       }
 
+      const savedQt = loadQuickTestSession();
+      const hasLiveQuickTest = Boolean(savedQt && savedQt.endTimestamp > Date.now());
+      const poppedIntoBlockedQuickTest =
+        activeRoute.screen === 'quick-test' &&
+        (isAssessmentLockedRef.current || (hasCompletedQuickTestRef.current && !hasLiveQuickTest));
+      const poppedIntoLockedGapHunter =
+        isAssessmentLockedRef.current && activeRoute.indexSubView === 'gap-hunter';
+      const poppedBackwardFromResults =
+        prevScreen === 'test-results' &&
+        !poppedForwardInKnownStack &&
+        (stack.cursor < prevCursor || activeRoute.screen === 'quick-test');
+      const poppedBackwardFromLockedIndex =
+        isAssessmentLockedRef.current &&
+        prevScreen === 'index' &&
+        prevRoute.indexSubView === 'none' &&
+        !poppedForwardInKnownStack &&
+        stack.cursor < prevCursor &&
+        (activeRoute.screen === 'test-results' ||
+          activeRoute.screen === 'quick-test' ||
+          activeRoute.screen === 'subject' ||
+          activeRoute.screen === 'onboarding' ||
+          activeRoute.indexSubView === 'gap-hunter');
+
+      if (
+        poppedIntoBlockedQuickTest ||
+        poppedIntoLockedGapHunter ||
+        poppedBackwardFromResults ||
+        poppedBackwardFromLockedIndex
+      ) {
+        const stayScreen: AppScreen =
+          prevRoute.screen === 'quick-test'
+            ? hasTestResultsRef.current
+              ? 'test-results'
+              : 'index'
+            : prevRoute.screen;
+        const stayRoutePartial = {
+          ...prevRoute,
+          screen: stayScreen,
+          indexSubView:
+            isAssessmentLockedRef.current && prevRoute.indexSubView === 'gap-hunter'
+              ? ('none' as const)
+              : prevRoute.indexSubView,
+          openUnitRetestOnIndex: false,
+          isExitSentinel: false,
+        };
+        const { stack: stayStack, route: stayRoute } = pushRouteToStack(
+          stackRef.current,
+          stayRoutePartial
+        );
+        stackRef.current = stayStack;
+        routeRef.current = stayRoute;
+        setHistoryStack(stayStack);
+        try {
+          window.history.pushState(
+            stayRoute,
+            '',
+            buildUrlWithRouteHash(window.location.href, stayRoute)
+          );
+        } catch {
+          // Ignore restricted history environments
+        }
+        setShowExitConfirmModal(false);
+        return;
+      }
+
       let enforcedRoute = activeRoute;
       if (!hasUserRef.current && enforcedRoute.screen !== 'onboarding') {
         enforcedRoute = {
           ...enforcedRoute,
           screen: 'onboarding',
           onboardingStep: clampOnboardingStep(enforcedRoute.onboardingStep, draftRef.current),
+        };
+      } else if (
+        enforcedRoute.screen === 'quick-test' &&
+        (isAssessmentLockedRef.current || (hasCompletedQuickTestRef.current && !hasLiveQuickTest))
+      ) {
+        enforcedRoute = {
+          ...enforcedRoute,
+          screen: hasTestResultsRef.current ? 'test-results' : 'index',
+          indexSubView: 'none',
+          openUnitRetestOnIndex: false,
         };
       } else if (enforcedRoute.screen === 'test-results' && !hasTestResultsRef.current) {
         enforcedRoute = {
@@ -692,6 +875,14 @@ export default function App() {
         enforcedRoute = {
           ...enforcedRoute,
           screen: hasUserRef.current ? 'subject' : 'onboarding',
+        };
+      }
+
+      if (isAssessmentLockedRef.current && enforcedRoute.indexSubView === 'gap-hunter') {
+        enforcedRoute = {
+          ...enforcedRoute,
+          indexSubView: 'none',
+          openUnitRetestOnIndex: false,
         };
       }
 
@@ -896,6 +1087,7 @@ export default function App() {
       sessionStorage.removeItem(SESSION_HISTORY_KEY);
       sessionStorage.removeItem(SESSION_SUMMARY_KEY);
       sessionStorage.removeItem(SESSION_QT_QUESTIONS_KEY);
+      sessionStorage.removeItem(SESSION_QT_IS_RETAKE_KEY);
     } catch {
       // Ignore storage errors
     }
@@ -904,6 +1096,8 @@ export default function App() {
     const emptyState: PersistedState = {
       user: null,
       hasSelectedNotation: false,
+      hasCompletedQuickTest: false,
+      assessmentLocked: false,
       completedLessonIds: [],
       masteredUnitIds: [],
       gapUnitIds: [],
@@ -914,6 +1108,8 @@ export default function App() {
     hasUserRef.current = false;
     draftRef.current = emptyDraft;
     hasTestResultsRef.current = false;
+    hasCompletedQuickTestRef.current = false;
+    isAssessmentLockedRef.current = false;
     canAccessLessonsRef.current = false;
     hasActivatedSentinelRef.current = true;
 
@@ -923,6 +1119,7 @@ export default function App() {
     setQuickTestQuestions(QUICK_TEST_14_QUESTIONS);
     setQuickTestAnswers({});
     setQuickTestEndTimestamp(undefined);
+    setPendingQuickTestIsRetake(false);
     setLessonsUnlocked(false);
     setShowExitConfirmModal(false);
     setSessionEpoch((n) => n + 1);
@@ -972,36 +1169,60 @@ export default function App() {
 
   function handleFinishQuickTest(summary: QuickTestSummary) {
     clearQuickTestSession();
+    const isRetake = pendingQuickTestIsRetake;
+    const finalSummary: QuickTestSummary = isRetake ? { ...summary, isRetake: true } : summary;
+    setPendingQuickTestIsRetake(false);
+    try {
+      sessionStorage.removeItem(SESSION_QT_IS_RETAKE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     setQuickTestEndTimestamp(undefined);
-    setQuickTestSummary(summary);
+    setQuickTestSummary(finalSummary);
     setLessonsUnlocked(true);
     setState((prev) => ({
       ...prev,
-      masteredUnitIds: summary.masteredUnitIds,
-      gapUnitIds: summary.weakUnitIds,
+      hasCompletedQuickTest: true,
+      assessmentLocked: Boolean(prev.assessmentLocked || finalSummary.isRetake),
+      masteredUnitIds: finalSummary.masteredUnitIds,
+      gapUnitIds: finalSummary.weakUnitIds,
     }));
     pushRoute({ screen: 'test-results' });
   }
 
   function handleRetakeQuickTest() {
+    if (isAssessmentLocked || quickTestSummary?.isRetake) return;
     const previousQuestions =
       quickTestSummary?.questionResults?.map((r) => r.question) ?? quickTestQuestions;
     const nextQuestions = buildShuffledQuickTestQuestions(ALL_LESSONS, previousQuestions);
     clearQuickTestSession();
     const freshSession = createQuickTestSession();
+    setPendingQuickTestIsRetake(true);
+    try {
+      sessionStorage.setItem(SESSION_QT_IS_RETAKE_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
     setQuickTestQuestions(nextQuestions);
     setQuickTestAnswers({});
     setQuickTestEndTimestamp(freshSession.endTimestamp);
     pushRoute({ screen: 'quick-test', testQuestionIdx: 0 });
   }
 
+  function handleFinalizePlacement() {
+    setState((prev) => (prev.assessmentLocked ? prev : { ...prev, assessmentLocked: true }));
+  }
+
   function handleCompleteUnitRetest(unitId: number, passed: boolean) {
+    const isLastUnit = unitId === ALL_UNITS[ALL_UNITS.length - 1]?.id;
+    const shouldLockPlacement = !passed || isLastUnit;
     setState((prev) => {
       if (passed) {
         const unit = ALL_UNITS.find((u) => u.id === unitId);
         const unitLessonIds = unit?.lessonIds ?? [];
         return {
           ...prev,
+          assessmentLocked: Boolean(prev.assessmentLocked || shouldLockPlacement),
           masteredUnitIds: Array.from(new Set([...prev.masteredUnitIds, unitId])),
           gapUnitIds: prev.gapUnitIds.filter((id) => id !== unitId),
           completedLessonIds: Array.from(new Set([...prev.completedLessonIds, ...unitLessonIds])),
@@ -1010,6 +1231,7 @@ export default function App() {
       }
       return {
         ...prev,
+        assessmentLocked: true,
         masteredUnitIds: prev.masteredUnitIds.filter((id) => id !== unitId),
         gapUnitIds: Array.from(new Set([...prev.gapUnitIds, unitId])),
       };
@@ -1133,16 +1355,23 @@ export default function App() {
     state.user &&
       (lessonsUnlocked ||
         quickTestSummary !== null ||
+        isAssessmentLocked ||
         LESSON_LOCKED_SCREENS.has(route.screen))
   );
 
+  const hasLiveQuickTest = Boolean(quickTestEndTimestamp && quickTestEndTimestamp > Date.now());
   const screen: AppScreen = !state.user
     ? 'onboarding'
-    : route.screen === 'test-results' && !quickTestSummary
-      ? 'subject'
-      : LESSON_LOCKED_SCREENS.has(route.screen) && !canAccessLessons
+    : route.screen === 'quick-test' &&
+        (isAssessmentLocked || (hasCompletedQuickTest && !hasLiveQuickTest))
+      ? quickTestSummary
+        ? 'test-results'
+        : 'index'
+      : route.screen === 'test-results' && !quickTestSummary
         ? 'subject'
-        : route.screen;
+        : LESSON_LOCKED_SCREENS.has(route.screen) && !canAccessLessons
+          ? 'subject'
+          : route.screen;
 
   const activeLesson = ALL_LESSONS.find((l) => l.id === route.activeLessonId) ?? ALL_LESSONS[0];
   const warmupLessonId = getWarmupLessonId(activeLesson.id, state.completedLessonIds, ALL_LESSONS);
@@ -1162,16 +1391,40 @@ export default function App() {
   function isStepNavigable(entry: AppHistoryRoute): boolean {
     if (entry.isExitSentinel || entry.isSyntheticBridge) return false;
     if (entry.screen === 'quick-test') return false;
+    if (isAssessmentLocked && entry.indexSubView === 'gap-hunter') return false;
     if (!state.user && entry.screen !== 'onboarding') return false;
     if (entry.screen === 'test-results' && !quickTestSummary) return false;
     if (LESSON_LOCKED_SCREENS.has(entry.screen) && !canAccessLessons) return false;
     return !areRoutesEquivalent(entry, route);
   }
 
+  function isBackwardStepNavigable(entry: AppHistoryRoute): boolean {
+    if (!isStepNavigable(entry)) return false;
+    if (screen === 'test-results') return false;
+    if (
+      isAssessmentLocked &&
+      screen === 'index' &&
+      route.indexSubView === 'none' &&
+      (entry.screen === 'test-results' ||
+        entry.screen === 'subject' ||
+        entry.screen === 'onboarding')
+    ) {
+      return false;
+    }
+    if (
+      quickTestStartedOrLocked &&
+      screen === 'subject' &&
+      entry.screen === 'onboarding'
+    ) {
+      return false;
+    }
+    return true;
+  }
+
   const backStepDelta =
-    screen === 'quick-test'
+    screen === 'quick-test' || screen === 'test-results'
       ? null
-      : findBackDeltaToPredicate(historyStack, isStepNavigable);
+      : findBackDeltaToPredicate(historyStack, isBackwardStepNavigable);
   const forwardStepDelta =
     screen === 'quick-test'
       ? null
@@ -1191,8 +1444,8 @@ export default function App() {
   );
 
   function handleStepBack() {
-    if (screen === 'quick-test') return;
-    const delta = findBackDeltaToPredicate(stackRef.current, isStepNavigable);
+    if (screen === 'quick-test' || screen === 'test-results') return;
+    const delta = findBackDeltaToPredicate(stackRef.current, isBackwardStepNavigable);
     if (delta === null) return;
     moveCursorToIndex(stackRef.current.cursor + delta);
   }
@@ -1319,6 +1572,7 @@ export default function App() {
         <SubjectAndPathScreen
           user={state.user}
           selectedSubject="math"
+          quickTestLocked={quickTestStartedOrLocked}
           onSelectSubject={() => {
             if (route.subjectStep !== 'path') {
               replaceRoute({ screen: 'subject', subjectStep: 'path' });
@@ -1335,6 +1589,7 @@ export default function App() {
             });
           }}
           onStartQuickTest={() => {
+            if (quickTestStartedOrLocked) return;
             const existing = loadQuickTestSession();
             if (existing && existing.endTimestamp > Date.now()) {
               setQuickTestAnswers(existing.answers);
@@ -1342,6 +1597,12 @@ export default function App() {
               pushRoute({ screen: 'quick-test', testQuestionIdx: existing.currentIdx });
             } else {
               const fresh = createQuickTestSession();
+              setPendingQuickTestIsRetake(false);
+              try {
+                sessionStorage.removeItem(SESSION_QT_IS_RETAKE_KEY);
+              } catch {
+                // Ignore storage errors
+              }
               setQuickTestQuestions(QUICK_TEST_14_QUESTIONS);
               setQuickTestAnswers({});
               setQuickTestEndTimestamp(fresh.endTimestamp);
@@ -1378,6 +1639,7 @@ export default function App() {
           user={state.user}
           summary={quickTestSummary}
           units={ALL_UNITS}
+          assessmentLocked={isAssessmentLocked}
           onGoToIndex={(focusUnitId) => {
             pushRoute({
               screen: 'index',
@@ -1388,15 +1650,8 @@ export default function App() {
             });
           }}
           onRetakeQuickTest={handleRetakeQuickTest}
-          onStartUnitByUnitRetest={() => {
-            pushRoute({
-              screen: 'index',
-              indexSubView: 'gap-hunter',
-              modalLessonId: null,
-              openUnitRetestOnIndex: true,
-              expandedUnitId: ALL_UNITS[0]?.id ?? 1,
-            });
-          }}
+          onCompleteUnitRetest={handleCompleteUnitRetest}
+          onFinalizePlacement={handleFinalizePlacement}
         />
       )}
 
@@ -1408,7 +1663,7 @@ export default function App() {
           completedLessonIds={state.completedLessonIds}
           masteredUnitIds={state.masteredUnitIds}
           gapUnitIds={state.gapUnitIds}
-          initialOpenUnitRetest={route.openUnitRetestOnIndex}
+          initialOpenUnitRetest={!isAssessmentLocked && route.openUnitRetestOnIndex}
           expandedUnitId={route.expandedUnitId}
           onExpandedUnitIdChange={(unitId) => {
             replaceRoute({
@@ -1435,7 +1690,9 @@ export default function App() {
             );
           }}
           retestActive={route.indexSubView === 'gap-hunter'}
+          assessmentLocked={isAssessmentLocked}
           onOpenGapHunter={() => {
+            if (isAssessmentLocked) return;
             pushRoute({
               screen: 'index',
               indexSubView: 'gap-hunter',
@@ -1448,7 +1705,7 @@ export default function App() {
               stackRef.current,
               (r) => r.screen === 'index' && r.indexSubView === 'none'
             );
-            if (delta !== null) {
+            if (delta !== null && !isAssessmentLockedRef.current) {
               moveCursorToIndex(stackRef.current.cursor + delta);
             } else {
               replaceRoute({
@@ -1469,6 +1726,7 @@ export default function App() {
             });
           }}
           onCompleteUnitRetest={handleCompleteUnitRetest}
+          onFinalizePlacement={handleFinalizePlacement}
           onBackToResults={
             quickTestSummary
               ? () => {

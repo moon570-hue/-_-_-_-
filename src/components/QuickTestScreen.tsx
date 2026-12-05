@@ -18,6 +18,7 @@ import {
   loadQuickTestSession,
   QUICK_TEST_STORAGE_KEY,
 } from '../utils/quickTestTimer';
+import { LevelMasteryAssessment } from './LevelMasteryAssessment';
 
 interface QuickTestScreenProps {
   user: UserProfile;
@@ -228,34 +229,44 @@ interface QuickTestResultsScreenProps {
   user: UserProfile;
   summary: QuickTestSummary;
   units: UnitData[];
+  assessmentLocked?: boolean;
   onGoToIndex: (focusUnitId?: number) => void;
   onRetakeQuickTest: () => void;
-  onStartUnitByUnitRetest: () => void;
+  onCompleteUnitRetest?: (unitId: number, passed: boolean) => void;
+  onFinalizePlacement?: () => void;
+  onStartUnitByUnitRetest?: () => void;
 }
 
 export function QuickTestResultsScreen({
   user,
   summary,
   units,
+  assessmentLocked = false,
   onGoToIndex,
   onRetakeQuickTest,
-  onStartUnitByUnitRetest,
+  onCompleteUnitRetest,
+  onFinalizePlacement,
 }: QuickTestResultsScreenProps) {
   const notation = user.notation;
   const weakUnits = units.filter((u) => summary.weakUnitIds.includes(u.id));
   const startingUnit = weakUnits[0] ?? null;
   const [showRetakeChoiceModal, setShowRetakeChoiceModal] = useState(false);
+  const [showLevelMasteryModal, setShowLevelMasteryModal] = useState(false);
 
   useEffect(() => {
-    if (!showRetakeChoiceModal || typeof window === 'undefined') return;
+    if ((!showRetakeChoiceModal && !showLevelMasteryModal) || typeof window === 'undefined') return;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        setShowRetakeChoiceModal(false);
+        if (showLevelMasteryModal) {
+          setShowLevelMasteryModal(false);
+        } else {
+          setShowRetakeChoiceModal(false);
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showRetakeChoiceModal]);
+  }, [showRetakeChoiceModal, showLevelMasteryModal]);
 
   // Build per-question result list (fallback cleanly if questionResults is omitted)
   const allResults: QuickTestQuestionResult[] = summary.questionResults
@@ -397,13 +408,15 @@ export function QuickTestResultsScreen({
             </span>
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            onClick={() => setShowRetakeChoiceModal(true)}
-            className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
-          >
-            لست راضياً؟ أعد التقييم
-          </button>
+          {!summary.isRetake && !assessmentLocked && (
+            <button
+              type="button"
+              onClick={() => setShowRetakeChoiceModal(true)}
+              className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              لست راضياً؟ أعد التقييم
+            </button>
+          )}
         </div>
       </section>
 
@@ -523,7 +536,7 @@ export function QuickTestResultsScreen({
         </div>
       </section>
 
-      {showRetakeChoiceModal && (
+      {!summary.isRetake && !assessmentLocked && showRetakeChoiceModal && (
         <div
           dir="rtl"
           role="dialog"
@@ -584,7 +597,7 @@ export function QuickTestResultsScreen({
                 type="button"
                 onClick={() => {
                   setShowRetakeChoiceModal(false);
-                  onStartUnitByUnitRetest();
+                  setShowLevelMasteryModal(true);
                 }}
                 className="flex w-full items-start gap-3.5 rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-right hover:border-blue-500 hover:bg-blue-50/40 transition-colors cursor-pointer"
               >
@@ -611,6 +624,35 @@ export function QuickTestResultsScreen({
                 إلغاء
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showLevelMasteryModal && (
+        <div
+          dir="rtl"
+          role="dialog"
+          aria-modal="true"
+          aria-label="اختبار مفصل مستوى بمستوى"
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-slate-900/50 p-3 sm:p-5 backdrop-blur-xs"
+          onClick={() => setShowLevelMasteryModal(false)}
+        >
+          <div
+            className="w-full max-w-3xl my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <LevelMasteryAssessment
+              notation={notation}
+              units={units}
+              variant="modal"
+              onCompleteUnitRetest={onCompleteUnitRetest ?? (() => {})}
+              onFinalizePlacement={onFinalizePlacement}
+              onGoToUnitLessons={(unitId) => {
+                setShowLevelMasteryModal(false);
+                onGoToIndex(unitId);
+              }}
+              onClose={() => setShowLevelMasteryModal(false)}
+            />
           </div>
         </div>
       )}

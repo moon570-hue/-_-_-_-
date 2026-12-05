@@ -214,16 +214,40 @@ export function VisualAnchorGraphic({ type, notation }: VisualAnchorGraphicProps
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-white p-5 text-center">
       <div className="font-math text-lg font-bold text-blue-800">
+        {type === 'place-value-blocks' && formatMathText('ألوف (×1000) | مئات (×100) | عشرات (×10) | آحاد (×1)', notation)}
+        {type === 'ops-pyramid' && formatMathText('١. الأقواس ()  ←  ٢. الضرب والقسمة (× ÷)  ←  ٣. الجمع والطرح (+ −)', notation)}
+        {type === 'fraction-decimal-bridge' && formatMathText('الكسر {a}/{b} = ({a}×{n})/({b}×{n})  |  التحويل لعشري = {a} ÷ {b}', notation)}
+        {type === 'ratio-scale' && formatMathText('النسبة {a}:{b}  |  معدل الوحدة = {a}÷{b}  |  المئوية = ({a}÷{b}) × 100%', notation)}
+        {type === 'power-sci-anchor' && formatMathText('^{n}√({x}^{m}) = {x}^({m}/{n})  |  الكتابة العلمية: {a} × 10^{n}', notation)}
+        {type === 'geometry-shapes' && formatMathText('{a}^2 + {b}^2 = {c}^2  |  محيط الدائرة = 2{pi}{r}  |  المساحة = {pi}{r}^2', notation)}
         {type === 'fraction-kcf' && formatMathText('({a}/{b}) ÷ ({c}/{d}) = ({a}/{b}) × ({d}/{c})', notation)}
         {type === 'balance-mirror' && formatMathText('الكفة اليمنى = الكفة اليسرى  |  المقام ≠ 0', notation)}
+        {type === 'pattern-rule' && formatMathText('الحد الأول، الثاني، الثالث... ──► القاعدة العامة (مثل 2{n} + 1)', notation)}
+        {type === 'variable-translation' && formatMathText('متغير ({x}) + عملية ──► تعبير جبري (مثال: ضعف عدد + 3 = 2{x} + 3)', notation)}
+        {type === 'like-terms-combine' && formatMathText('{a}({x} + {b}) = {a}{x} + {a}{b}  |  تجمع الحدود المتشابهة فقط', notation)}
+        {type === 'coord-ray' && formatMathText('النقطة ({x}, {y}) في المستوى الإحداثي  |  المتباينة ({x} > {a}) على خط الأعداد', notation)}
+        {type === 'discriminant-sign' && formatMathText('Δ = {b}^2 - 4{a}{c}  |  Δ > 0 (جذران) · Δ = 0 (جذر واحد) · Δ < 0 (لا جذور حقيقية)', notation)}
+        {type === 'rational-restriction' && formatMathText('القيمة الممنوعة تجعل المقام = 0  |  ({x}^2 - {a}^2)/({x} - {a}) = {x} + {a} ({x} ≠ {a})', notation)}
         {type === 'distance-ruler' && formatMathText('|{x} - المركز| ≤ المسافة', notation)}
         {type === 'machine-io' && formatMathText('مدخل ({x}) ──► [ آلة {f} ] ──► مخرج ({f}({x}))', notation)}
-        {type === 'rise-run' && formatMathText('الميل {m} = Δ{y} ÷ Δ{x}', notation)}
+        {type === 'transform-shift' && formatMathText('{f}({x} - {h}) + {c}  |  -{h} (إزاحة أفقية) · +{c} (إزاحة رأسية)', notation)}
+        {type === 'family-shapes' && formatMathText('{x}^2 (قطع مكافئ) · |{x}| (حرف V) · √{x} (نصف قوس) · 1/{x} (فرعان منفصلان)', notation)}
+        {type === 'compose-chain' && formatMathText('({f}∘{g})({x}) = {f}({g}({x}))  |  {f}^(-1)({f}({x})) = {x}', notation)}
+        {type === 'avg-rate-formula' && formatMathText('متوسط التغير = ({f}({b}) - {f}({a})) ÷ ({b} - {a})', notation)}
+        {type === 'rise-run' && formatMathText('الميل {m} = Δ{y} ÷ Δ{x}  |  {y} = {m}{x} + {b}', notation)}
+        {type === 'system-intersection' && formatMathText('نقطة التقاطع ({x}, {y}) تحقق المعادلتين معاً  |  التوازي: لا حل  |  التطابق: ∞ حل', notation)}
+        {type === 'compound-interval' && formatMathText('(-{a}{x} > {b} ⇒ {x} < -{b}/{a})  |  و (تقاطع: {a} ≤ {x} < {b})  |  أو (اتحاد)', notation)}
+        {type === 'poly-degree' && formatMathText('الدرجة = أعلى أس  |  ({x}+{a})({x}+{b}) = {x}^2 + ({a}+{b}){x} + {a}{b}', notation)}
+        {type === 'parabola-vertex' && formatMathText('الرأس {x} = -{b}/(2{a})  |  {a} > 0 (للاعلى ∪)  |  {a} < 0 (للأسفل ∩)', notation)}
         {type === 'e-compound' && formatMathText('(1 + 1/{n})^{n} ──► {e} ≈ 2.718', notation)}
         {type === 'log-question' && formatMathText('{log}_{b}({a}) = {c}  ⇔  {b}^{c} = {a}', notation)}
         {type === 'radian-arc' && formatMathText('180° = {pi} rad  |  s = {r}θ', notation)}
         {type === 'limit-gap' && formatMathText('0/0 ──► حلّل واختصر ──► عوّض', notation)}
         {type === 'tangent-speed' && formatMathText('{d}/{d}{x}({x}^{n}) = {n}{x}^({n}-1)', notation)}
+        {type === 'derivative-rules-card' && formatMathText("الضرب: {f}'{g}+{f}{g}'  |  السلسلة: {f}'({g})·{g}'  |  ({e}^{x})'={e}^{x}  |  ({ln} {x})'=1/{x}", notation)}
+        {type === 'extrema-sign' && formatMathText("نقطة حرجة: {f}'({x})=0  |  {f}'>0 (تزايد)  |  {f}'<0 (تناقص)  |  التسارع = s''({t})", notation)}
+        {type === 'riemann-area' && formatMathText('المساحة = ∑ {f}({x})·Δ{x} ──► ∫ {x}^{n} d{x} = {x}^({n}+1)/({n}+1) + C', notation)}
+        {type === 'ftc-loop' && formatMathText('∫[{a}→{b}] {f}({x}) d{x} = F({b}) - F({a})  |  التفاضل والتكامل عمليتان متعاكستان', notation)}
       </div>
     </div>
   );

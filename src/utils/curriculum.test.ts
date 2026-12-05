@@ -13,6 +13,7 @@ import {
 } from './curriculum.ts';
 import { ALL_LESSONS, ALL_UNITS, QUICK_TEST_14_QUESTIONS } from '../data/unitsData.ts';
 import { LEVEL_MASTERY_QUESTIONS } from '../data/levelMasteryQuestions.ts';
+import { formatMathText } from './notation.ts';
 import type { ComboQuestion, LessonData, QuizQuestion, UnitData } from '../types';
 
 const mockUnits: UnitData[] = [
@@ -159,6 +160,42 @@ test('enforces at least 8 out of 10 (80%) to pass a level', () => {
     percentage: 100,
     requiredScore: 8,
   });
+});
+
+test('every lesson includes scientific storytelling title and 5-stage discovery journey', () => {
+  assert.equal(ALL_LESSONS.length, 34);
+  for (const lesson of ALL_LESSONS) {
+    assert.ok(lesson.scientificTitle.trim().length > 0, `Lesson ${lesson.id} missing scientificTitle`);
+    assert.ok(lesson.storyTitle.trim().length > 0, `Lesson ${lesson.id} missing storyTitle`);
+    assert.notEqual(
+      lesson.scientificTitle.trim(),
+      lesson.storyTitle.trim(),
+      `Lesson ${lesson.id} scientificTitle and storyTitle must be distinct`
+    );
+    assert.ok(lesson.hookSummary.trim().length > 0, `Lesson ${lesson.id} missing hookSummary`);
+
+    const fields = [
+      lesson.scientificTitle,
+      lesson.storyTitle,
+      lesson.hookSummary,
+      lesson.discoveryJourney.lifeBeforeProblem,
+      lesson.discoveryJourney.problemEmergence,
+      lesson.discoveryJourney.earlyAttempts,
+      lesson.discoveryJourney.discoveryMoment,
+      lesson.discoveryJourney.conceptConnection,
+    ];
+    for (const val of fields) {
+      assert.ok(val.trim().length > 10, `Lesson ${lesson.id} has incomplete Station 1 field`);
+      for (const mode of ['EN', 'AR'] as const) {
+        const formatted = formatMathText(val, mode);
+        assert.equal(
+          /\{[a-zA-Z]{1,4}\}/.test(formatted),
+          false,
+          `Lesson ${lesson.id} has unresolved token in ${mode}: ${formatted}`
+        );
+      }
+    }
+  }
 });
 
 

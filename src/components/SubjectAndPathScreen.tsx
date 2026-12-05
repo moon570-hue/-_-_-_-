@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { ArrowLeft, Compass, Zap } from 'lucide-react';
+import { ArrowLeft, Compass, Lock, Zap } from 'lucide-react';
 import type { NotationMode, UserProfile } from '../types';
+import { QUICK_TEST_14_QUESTIONS } from '../data/unitsData';
+import { toArabicDigits } from '../utils/notation';
 
 interface SubjectAndPathScreenProps {
   user: UserProfile;
   selectedSubject?: 'math' | null;
+  quickTestLocked?: boolean;
   onSelectSubject?: (subject: 'math') => void;
   onUpdateNotation: (mode: NotationMode) => void;
   onStartFromZero: () => void;
@@ -14,6 +17,7 @@ interface SubjectAndPathScreenProps {
 export function SubjectAndPathScreen({
   user,
   selectedSubject: controlledSubject,
+  quickTestLocked = false,
   onSelectSubject,
   onUpdateNotation,
   onStartFromZero,
@@ -319,20 +323,54 @@ export function SubjectAndPathScreen({
 
             <button
               type="button"
-              onClick={onStartQuickTest}
-              className="flex h-full flex-col items-start justify-between gap-4 rounded-xl border border-blue-200 bg-blue-50/50 p-5 text-right hover:border-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
+              disabled={quickTestLocked}
+              aria-disabled={quickTestLocked}
+              onClick={() => {
+                if (!quickTestLocked) {
+                  onStartQuickTest();
+                }
+              }}
+              className={`flex h-full flex-col items-start justify-between gap-4 rounded-xl border p-5 text-right transition-colors ${
+                quickTestLocked
+                  ? 'border-slate-200 bg-slate-100/80 text-slate-400 cursor-not-allowed opacity-75'
+                  : 'border-blue-200 bg-blue-50/50 hover:border-blue-700 hover:bg-blue-50 cursor-pointer'
+              }`}
             >
               <div className="space-y-1.5">
-                <div className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
-                  <Zap className="h-5 w-5 text-blue-700" />
-                  <span>اختبار سريع (١٤ سؤالاً)</span>
+                <div
+                  className={`flex items-center gap-2 font-display text-base font-bold ${
+                    quickTestLocked ? 'text-slate-600' : 'text-slate-900'
+                  }`}
+                >
+                  {quickTestLocked ? (
+                    <Lock className="h-5 w-5 text-slate-400" aria-hidden="true" />
+                  ) : (
+                    <Zap className="h-5 w-5 text-blue-700" aria-hidden="true" />
+                  )}
+                  <span>اختبار سريع ({toArabicDigits(String(QUICK_TEST_14_QUESTIONS.length))} سؤالاً)</span>
                 </div>
-                <p className="text-sm text-slate-600">
-                  سؤال واحد من كل درس في الفهرس؛ يحدد نتيجتك من ١٠٠ والمستويات التي تحتاج تعزيزاً فقط.
+                <p className={`text-sm ${quickTestLocked ? 'text-slate-500' : 'text-slate-600'}`}>
+                  {quickTestLocked
+                    ? 'تم اعتماد نتيجة التقييم وتحديد مستواك؛ يمكنك تغيير لغة الرموز أو متابعة الدروس مباشرة.'
+                    : 'سؤال واحد من كل درس في الفهرس؛ يحدد نتيجتك من ١٠٠ والمستويات التي تحتاج تعزيزاً فقط.'}
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700">
-                ابدأ الاختبار السريع <ArrowLeft className="h-3.5 w-3.5" />
+              <span
+                className={`inline-flex items-center gap-1.5 text-xs font-bold ${
+                  quickTestLocked ? 'text-slate-500' : 'text-blue-700'
+                }`}
+              >
+                {quickTestLocked ? (
+                  <>
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>إعادة الاختبار متوقفة</span>
+                  </>
+                ) : (
+                  <>
+                    <span>ابدأ الاختبار السريع</span>
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                  </>
+                )}
               </span>
             </button>
           </div>

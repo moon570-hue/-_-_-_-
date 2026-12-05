@@ -15,36 +15,85 @@ export type AppScreen =
 export type UnitStatus = 'locked' | 'pending' | 'gap' | 'mastered';
 
 export type SimulationId =
+  | 'place-value'
+  | 'order-ops'
+  | 'fraction-decimal'
+  | 'ratio-percent'
+  | 'power-sci'
+  | 'geometry-pythagoras'
   | 'robot-flip'
   | 'fraction-flip'
   | 'root-squares'
   | 'balance-scale'
+  | 'pattern-table'
+  | 'variable-box'
+  | 'simplify-terms'
+  | 'coord-inequality'
   | 'binomial-area'
+  | 'quadratic-solver'
+  | 'rational-domain'
+  | 'radical-exponent'
   | 'distance-inequality'
   | 'function-machine'
+  | 'function-transform'
+  | 'function-families'
+  | 'compose-inverse'
+  | 'avg-rate-change'
   | 'slope-explorer'
+  | 'linear-system'
+  | 'compound-inequality'
+  | 'polynomial-ops'
+  | 'quadratic-parabola'
   | 'euler-growth'
   | 'log-binary'
   | 'radian-unroll'
   | 'trig-wave'
   | 'limit-zoom'
-  | 'derivative-car';
+  | 'derivative-car'
+  | 'derivative-rules'
+  | 'optimization-extrema'
+  | 'riemann-integral'
+  | 'ftc-bridge';
 
 export type VisualAnchorType =
+  | 'place-value-blocks'
+  | 'ops-pyramid'
+  | 'fraction-decimal-bridge'
+  | 'ratio-scale'
+  | 'power-sci-anchor'
+  | 'geometry-shapes'
   | 'hand-trig'
   | 'robot-180'
   | 'fraction-kcf'
   | 'root-in-out'
   | 'balance-mirror'
+  | 'pattern-rule'
+  | 'variable-translation'
+  | 'like-terms-combine'
+  | 'coord-ray'
   | 'area-2ab'
+  | 'discriminant-sign'
+  | 'rational-restriction'
   | 'distance-ruler'
   | 'machine-io'
+  | 'transform-shift'
+  | 'family-shapes'
+  | 'compose-chain'
+  | 'avg-rate-formula'
   | 'rise-run'
+  | 'system-intersection'
+  | 'compound-interval'
+  | 'poly-degree'
+  | 'parabola-vertex'
   | 'e-compound'
   | 'log-question'
   | 'radian-arc'
   | 'limit-gap'
-  | 'tangent-speed';
+  | 'tangent-speed'
+  | 'derivative-rules-card'
+  | 'extrema-sign'
+  | 'riemann-area'
+  | 'ftc-loop';
 
 export interface SymbolEntry {
   symbol: string;
@@ -81,11 +130,22 @@ export interface ApplicationItem {
   explanation: string;
 }
 
+export interface DiscoveryJourney {
+  lifeBeforeProblem: string;
+  problemEmergence: string;
+  earlyAttempts: string;
+  discoveryMoment: string;
+  conceptConnection: string;
+}
+
 export interface LessonData {
   id: number;
   unitId: number;
   title: string;
+  scientificTitle: string;
+  storyTitle: string;
   hookSummary: string;
+  discoveryJourney: DiscoveryJourney;
   dryLaw: string;
   drySubtitle: string;
   dryRecallPrompt: string;
@@ -182,4 +242,5 @@ export interface QuickTestSummary {
   }[];
   questionResults?: QuickTestQuestionResult[];
   timedOut?: boolean;
+  isRetake?: boolean;
 }

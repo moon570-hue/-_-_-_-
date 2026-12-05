@@ -450,18 +450,98 @@ export function LessonPlayerScreen({
 
       {/* Station Card Content */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 space-y-6">
-        {/* STATION 1: Title + Hook Summary */}
+        {/* STATION 1: Scientific Storytelling Title + Hook Summary + 5-Stage Discovery Journey */}
         {stationIdx === 0 && (
-          <div className="space-y-5">
-            <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 1 · الفكرة الكبرى للدرس', notation)}</div>
-            <h1 className="font-display text-2xl font-bold leading-snug text-slate-900 sm:text-3xl">
-              {formatMathText(lesson.title, notation)}
-            </h1>
+          <div className="space-y-6">
+            <div className="text-xs font-semibold text-blue-700">
+              {formatMathText('المحطة 1 · العنوان والملخص', notation)}
+            </div>
+
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <div className="text-xs font-bold text-slate-500">
+                  العنوان العلمي
+                </div>
+                <h1 className="font-display text-2xl font-bold leading-snug text-slate-900 sm:text-3xl">
+                  {formatMathText(lesson.scientificTitle, notation)}
+                </h1>
+              </div>
+
+              <div className="border-r-4 border-blue-600 pr-3.5 py-0.5 space-y-0.5">
+                <div className="text-[11px] font-bold text-blue-700">
+                  العنوان القصصي
+                </div>
+                <p className="font-display text-lg font-semibold leading-snug text-blue-900 sm:text-xl">
+                  {formatMathText(lesson.storyTitle, notation)}
+                </p>
+              </div>
+            </div>
+
             <p className="text-base leading-relaxed text-slate-700">
               {formatMathText(lesson.hookSummary, notation)}
             </p>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-              في الدقائق القليلة القادمة سنرى معاً: القانون كما يكتبه الدكتور في المحاضرة، ثم القصة الإنسانية وراء اختراعه، ثم محاكاة تحركها بيدك، وتمارين تدرّب عينك على الفروق الدقيقة.
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-5 sm:p-6 space-y-4">
+              <div className="space-y-0.5 border-b border-slate-200/80 pb-3">
+                <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg">
+                  الرحلة من الواقع إلى الاكتشاف
+                </h2>
+                <p className="text-xs text-slate-500">
+                  كيف انتقلت الفكرة من حاجة واقعية إلى مفهوم رياضي متكامل؟
+                </p>
+              </div>
+
+              <ol className="space-y-3.5">
+                {[
+                  {
+                    step: '1',
+                    label: 'الحياة قبل المشكلة',
+                    text: lesson.discoveryJourney.lifeBeforeProblem,
+                    accent: 'border-slate-300 bg-white text-slate-700',
+                  },
+                  {
+                    step: '2',
+                    label: 'ظهور المشكلة',
+                    text: lesson.discoveryJourney.problemEmergence,
+                    accent: 'border-amber-300 bg-amber-50 text-amber-800',
+                  },
+                  {
+                    step: '3',
+                    label: 'محاولات التعامل معها',
+                    text: lesson.discoveryJourney.earlyAttempts,
+                    accent: 'border-slate-300 bg-white text-slate-700',
+                  },
+                  {
+                    step: '4',
+                    label: 'لحظة الاكتشاف',
+                    text: lesson.discoveryJourney.discoveryMoment,
+                    accent: 'border-blue-300 bg-blue-50 text-blue-800',
+                  },
+                  {
+                    step: '5',
+                    label: 'الوصول إلى المفهوم الرياضي',
+                    text: lesson.discoveryJourney.conceptConnection,
+                    accent: 'border-emerald-300 bg-emerald-50 text-emerald-800',
+                  },
+                ].map((stage) => (
+                  <li key={stage.step} className="flex items-start gap-3">
+                    <span
+                      className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-xs font-bold tabular-nums ${stage.accent}`}
+                      aria-hidden="true"
+                    >
+                      {formatMathText(stage.step, notation)}
+                    </span>
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-bold text-slate-900 sm:text-sm">
+                        {stage.label}
+                      </div>
+                      <p className="text-sm leading-relaxed text-slate-700">
+                        {formatMathText(stage.text, notation)}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
             </div>
           </div>
         )}
