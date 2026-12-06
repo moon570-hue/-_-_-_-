@@ -130,6 +130,14 @@ export interface ApplicationItem {
   explanation: string;
 }
 
+/**
+ * 5-stage discovery narrative shown in Station 1 ("1. العنوان والملخص").
+ * Must follow the permanent platform rule (قاعدة الاكتفاء الذاتي داخل الدرس):
+ * - Never leave any historical term, number system, notation, method, or concept as a bare name.
+ * - Immediately include in place a concise explanation + concrete numeric/visual example.
+ * - Include a brief "قبل وبعد" (Before vs. After) concrete comparison showing how the new concept
+ *   solves the limitation of the previous approach, with strict historical/scientific accuracy.
+ */
 export interface DiscoveryJourney {
   lifeBeforeProblem: string;
   problemEmergence: string;
@@ -138,6 +146,18 @@ export interface DiscoveryJourney {
   conceptConnection: string;
 }
 
+export interface RealWorldScene {
+  title: string;
+  imageSrc: string;
+  imageAlt: string;
+  caption: string;
+  challengeQuestion: string;
+}
+
+/**
+ * Full lesson payload across all 8 stations.
+ * Content follows the permanent Self-Contained Explanation Rule (قاعدة الاكتفاء الذاتي داخل الدرس).
+ */
 export interface LessonData {
   id: number;
   unitId: number;
@@ -145,6 +165,7 @@ export interface LessonData {
   scientificTitle: string;
   storyTitle: string;
   hookSummary: string;
+  realWorldScene?: RealWorldScene;
   discoveryJourney: DiscoveryJourney;
   dryLaw: string;
   drySubtitle: string;

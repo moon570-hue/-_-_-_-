@@ -13,6 +13,7 @@ import {
 } from './curriculum.ts';
 import { ALL_LESSONS, ALL_UNITS, QUICK_TEST_14_QUESTIONS } from '../data/unitsData.ts';
 import { LEVEL_MASTERY_QUESTIONS } from '../data/levelMasteryQuestions.ts';
+import { SELF_CONTAINED_LESSON_RULE } from '../data/constants.ts';
 import { formatMathText } from './notation.ts';
 import type { ComboQuestion, LessonData, QuizQuestion, UnitData } from '../types';
 
@@ -197,5 +198,79 @@ test('every lesson includes scientific storytelling title and 5-stage discovery 
     }
   }
 });
+
+test('enforces permanent Self-Contained Explanation Rule across all 7 lessons of Level 1', () => {
+  assert.equal(SELF_CONTAINED_LESSON_RULE.id, 'self-contained-explanation-rule');
+  assert.ok(SELF_CONTAINED_LESSON_RULE.requirements.length >= 4);
+  assert.deepEqual([...SELF_CONTAINED_LESSON_RULE.appliedUnitIds], [1]);
+
+  const level1Lessons = ALL_LESSONS.filter((l) => l.unitId === 1);
+  assert.equal(level1Lessons.length, 7);
+
+  for (const lesson of level1Lessons) {
+    const journeyText = [
+      lesson.discoveryJourney.lifeBeforeProblem,
+      lesson.discoveryJourney.problemEmergence,
+      lesson.discoveryJourney.earlyAttempts,
+      lesson.discoveryJourney.discoveryMoment,
+      lesson.discoveryJourney.conceptConnection,
+    ].join(' ');
+
+    // Must include explicit before/after comparisons in place
+    assert.ok(
+      journeyText.includes('قبل وبعد') || (journeyText.includes('قبل') && journeyText.includes('بعد')),
+      `Level 1 Lesson ${lesson.id} missing before/after comparison in discoveryJourney`
+    );
+
+    // Must include concrete numeric examples inside discoveryJourney
+    assert.ok(
+      /[0-9]/.test(journeyText),
+      `Level 1 Lesson ${lesson.id} missing concrete numeric examples in discoveryJourney`
+    );
+
+    // Every narrative field across the lesson must resolve cleanly in EN and AR notation
+    const allTextFields = [
+      lesson.hookSummary,
+      lesson.discoveryJourney.lifeBeforeProblem,
+      lesson.discoveryJourney.problemEmergence,
+      lesson.discoveryJourney.earlyAttempts,
+      lesson.discoveryJourney.discoveryMoment,
+      lesson.discoveryJourney.conceptConnection,
+      lesson.scientistProblem,
+      lesson.twoLineSolution,
+      lesson.simpleDefinition,
+      ...lesson.mechanismPoints,
+      lesson.proofExplanation,
+      ...lesson.applications.map((a) => `${a.title} ${a.explanation}`),
+    ];
+
+    for (const field of allTextFields) {
+      for (const mode of ['EN', 'AR'] as const) {
+        const formatted = formatMathText(field, mode);
+        assert.equal(
+          /\{[a-zA-Z]{1,4}\}/.test(formatted),
+          false,
+          `Level 1 Lesson ${lesson.id} has unresolved token in ${mode}: ${formatted}`
+        );
+      }
+    }
+  }
+
+  const lesson1 = level1Lessons.find((l) => l.id === 1);
+  assert.ok(lesson1?.realWorldScene);
+  assert.equal(lesson1.realWorldScene.title, 'المشهد الواقعي');
+  assert.equal(
+    lesson1.realWorldScene.caption,
+    'يحفر الراعي علامةً على الصخر مقابل كل شاة تمرّ أمامه.'
+  );
+  assert.equal(
+    lesson1.realWorldScene.challengeQuestion,
+    'إذا كان الراعي يمتلك ١٠٠٠٠ شاة، أين سيسجّلها على الصخر وكيف سيعرف فوراً إن ضاعت شاة واحدة؟'
+  );
+  for (const other of ALL_LESSONS.filter((l) => l.id !== 1)) {
+    assert.equal(other.realWorldScene, undefined);
+  }
+});
+
 
 

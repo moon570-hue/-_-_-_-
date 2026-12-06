@@ -428,24 +428,27 @@ export function LessonPlayerScreen({
         role="tablist"
         aria-label="محطات الدرس"
       >
-        {STATION_LABELS.map((label, idx) => (
-          <button
-            key={label}
-            type="button"
-            role="tab"
-            aria-selected={stationIdx === idx}
-            onClick={() => updateLessonStep('stations', idx)}
-            className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 md:whitespace-normal md:text-center ${
-              stationIdx === idx
-                ? 'bg-blue-700 text-white'
-                : idx < stationIdx
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            {formatMathText(label, notation)}
-          </button>
-        ))}
+        {STATION_LABELS.map((label, idx) => {
+          const displayLabel = idx === 0 && lesson.id === 1 ? 'مرحلة الفهم' : label;
+          return (
+            <button
+              key={label}
+              type="button"
+              role="tab"
+              aria-selected={stationIdx === idx}
+              onClick={() => updateLessonStep('stations', idx)}
+              className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 md:whitespace-normal md:text-center ${
+                stationIdx === idx
+                  ? 'bg-blue-700 text-white'
+                  : idx < stationIdx
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {formatMathText(displayLabel, notation)}
+            </button>
+          );
+        })}
       </div>
 
       {/* Station Card Content */}
@@ -454,23 +457,27 @@ export function LessonPlayerScreen({
         {stationIdx === 0 && (
           <div className="space-y-6">
             <div className="text-xs font-semibold text-blue-700">
-              {formatMathText('المحطة 1 · العنوان والملخص', notation)}
+              {formatMathText(lesson.id === 1 ? 'مرحلة الفهم' : 'المحطة 1 · العنوان والملخص', notation)}
             </div>
 
             <div className="space-y-3">
               <div className="space-y-1">
-                <div className="text-xs font-bold text-slate-500">
-                  العنوان العلمي
-                </div>
+                {lesson.id !== 1 && (
+                  <div className="text-xs font-bold text-slate-500">
+                    العنوان العلمي
+                  </div>
+                )}
                 <h1 className="font-display text-2xl font-bold leading-snug text-slate-900 sm:text-3xl">
                   {formatMathText(lesson.scientificTitle, notation)}
                 </h1>
               </div>
 
               <div className="border-r-4 border-blue-600 pr-3.5 py-0.5 space-y-0.5">
-                <div className="text-[11px] font-bold text-blue-700">
-                  العنوان القصصي
-                </div>
+                {lesson.id !== 1 && (
+                  <div className="text-[11px] font-bold text-blue-700">
+                    العنوان القصصي
+                  </div>
+                )}
                 <p className="font-display text-lg font-semibold leading-snug text-blue-900 sm:text-xl">
                   {formatMathText(lesson.storyTitle, notation)}
                 </p>
@@ -480,6 +487,33 @@ export function LessonPlayerScreen({
             <p className="text-base leading-relaxed text-slate-700">
               {formatMathText(lesson.hookSummary, notation)}
             </p>
+
+            {lesson.realWorldScene && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-5 sm:p-6 space-y-4">
+                <div className="border-b border-slate-200/80 pb-3">
+                  <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg">
+                    {lesson.realWorldScene.title}
+                  </h2>
+                </div>
+
+                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                  <img
+                    src={lesson.realWorldScene.imageSrc}
+                    alt={lesson.realWorldScene.imageAlt}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-auto object-cover"
+                  />
+                </div>
+
+                <p className="text-base leading-relaxed text-slate-800">
+                  {formatMathText(lesson.realWorldScene.caption, notation)}
+                </p>
+
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm font-medium leading-relaxed text-amber-950">
+                  {formatMathText(lesson.realWorldScene.challengeQuestion, notation)}
+                </div>
+              </div>
+            )}
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-5 sm:p-6 space-y-4">
               <div className="space-y-0.5 border-b border-slate-200/80 pb-3">

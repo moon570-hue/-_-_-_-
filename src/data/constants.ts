@@ -350,3 +350,20 @@ export const MAJOR_PRACTICAL_APPLICATIONS: Record<string, PracticalApplicationEx
 
 export const WELCOME_INSPIRATION =
   'هنا لن تحفظ القوانين كآلة؛ ستكتشف لماذا اخترعها الإنسان، وتراها بعينيك قبل أن تكتبها بيدك.';
+
+/**
+ * Permanent platform pedagogical rule:
+ * قاعدة الاكتفاء الذاتي داخل الدرس (Self-Contained Explanation Rule)
+ */
+export const SELF_CONTAINED_LESSON_RULE = {
+  id: 'self-contained-explanation-rule',
+  titleAr: 'قاعدة الاكتفاء الذاتي داخل الدرس',
+  titleEn: 'Self-Contained Explanation Rule',
+  requirements: [
+    'عدم ذكر أي مصطلح تاريخي أو نظام عددي أو رمز أو طريقة أو مفهوم رياضي كاسم مجرد دون شرح فوري في موضعه.',
+    'تضمين شرح واضح ومختصر + مثال رقمي أو بصري ملموس مناسب لموضوع الدرس مباشرة في موضع الذكر.',
+    'تضمين مقارنة موجزة وملموسة بصيغة "قبل وبعد" توضّح كيف يعالج المفهوم أو الأسلوب الجديد قصور الطريقة السابقة.',
+    'الالتزام التام بالدقة التاريخية والعلمية دون اختراع أحداث أو اكتشافات وهمية، واستخدام أمثلة حياتية أو تقنية واقعية عند غياب قصة تاريخية محددة.',
+  ],
+  appliedUnitIds: [1],
+} as const;
