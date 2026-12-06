@@ -78,7 +78,24 @@ async function generateWithRetry(
 }
 
 app.post('/api/generate', async (req, res) => {
-  const { mode, lessonTitle, major, notation } = req.body ?? {};
+  const {
+    mode,
+    lessonTitle,
+    major,
+    notation,
+    topicTitle,
+    blockTitle,
+    blockContent,
+    syllabusScope,
+    coreIdea,
+    previousExplanations,
+    attemptNumber,
+    existingTitles,
+    requestedCount,
+    exampleTitle,
+    exampleScenario,
+    numericalCue,
+  } = req.body ?? {};
   if (!mode || !lessonTitle) {
     res.status(400).json({ error: 'البيانات المطلوبة غير مكتملة.' });
     return;
@@ -86,6 +103,15 @@ app.post('/api/generate', async (req, res) => {
 
   const ai = getAiClient();
   if (!ai) {
+    if (
+      mode === 'clarify-concept' ||
+      mode === 'major-examples' ||
+      mode === 'life-business-tech-examples' ||
+      mode === 'example-image'
+    ) {
+      res.json({ fallback: true });
+      return;
+    }
     res.status(503).json({
       error: 'مفتاح Gemini API غير مُعدّ بعد في إعدادات البيئة لتوليد أمثلة إضافية.',
     });
@@ -100,16 +126,86 @@ app.post('/api/generate', async (req, res) => {
   const selfContainedRule =
     'التزم بقاعدة الاكتفاء الذاتي داخل الدرس: لا تذكر أي مصطلح أو رمز أو طريقة كاسم مجرد، واشرحه فوراً بمثال رقمي أو بصري ملموس ومقارنة موجزة "قبل وبعد" عند الحاجة مع دقة علمية وتاريخية تامة.';
 
+  const visualSchema = {
+    type: Type.OBJECT,
+    properties: {
+      kind: {
+        type: Type.STRING,
+        description:
+          'أحد الأنواع التالية فقط: compare-bars أو place-value-slots أو rounding-line أو reading-groups أو quantity-bundle',
+      },
+      leftLabel: { type: Type.STRING, description: 'تسمية أو قيمة يسارية مختصرة للرسم' },
+      rightLabel: { type: Type.STRING, description: 'تسمية أو قيمة يمينية مختصرة للرسم' },
+      centerSymbol: { type: Type.STRING, description: 'رمز المقارنة أو التقريب مثل > أو < أو ≈ أو 0' },
+      summary: { type: Type.STRING, description: 'سطر توضيحي قصير يربط الرسم بالمثال' },
+    },
+    required: ['kind', 'leftLabel', 'rightLabel', 'centerSymbol', 'summary'],
+  };
+
   try {
-    if (mode === 'major-examples') {
+    if (mode === 'clarify-concept') {
+      const priorList = Array.isArray(previousExplanations)
+        ? previousExplanations
+            .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+            .slice(-10)
+        : [];
+      const targetContent = blockContent || coreIdea || '';
       const response = await generateWithRetry(ai, {
         model: 'gemini-4-hydrogen',
-        contents: `أنت معلم رياضيات بأسلوب كتاب The Joy of X لطلاب السنة الأولى الجامعية.
-الموضوع: "${lessonTitle}"
-تخصص الطالب: "${major || 'الهندسة والتقنية'}"
+        contents: `أنت معلم رياضيات تشرح لطالب لم يفهم فقرة محددة. المطلوب إعادة صياغة وشرح هذه الفقرة بالكامل من البداية إلى النهاية بأسلوب أبسط وأوضح يناسب المبتدئين.
+الدرس: "${lessonTitle}"
+الموضوع الفرعي: "${topicTitle || lessonTitle}"
+الفقرة المطلوب إعادة شرحها بالكامل: "${blockTitle || 'افهم الفكرة'}"
+نص الفقرة الأصلي: "${targetContent}"
+التوصيف المسموح فقط: "${syllabusScope || ''}"
+رقم المحاولة الحالية: ${Number(attemptNumber) || 1} من 10.
 ${notationHint}
-${selfContainedRule}
-قدّم 3 أمثلة تطبيقية ملموسة ومبهرة توضح كيف يعيش هذا القانون داخل تخصص "${major || 'الهندسة والتقنية'}" وفي الحياة اليومية، بلغة عربية سلسة وواضحة.`,
+
+قواعد صارمة لا يجوز مخالفتها أبداً:
+1. التزم حرفياً بالتوصيف المذكور أعلاه فقط — لا تذكر أي عمليات حسابية مستقبلية لم تُدرّس بعد (مثل الضرب أو القسمة أو الكسور أو الأسس إن لم تكن في التوصيف)، ولا تخترع أي قواعد أو حقائق غير علمية.
+2. أعد صياغة وشرح كامل مضمون الفقرة الأصلية من البداية إلى النهاية بأسلوب أبسط وأوضح للمبتدئين، مع تضمين مثال قصير واضح إذا ساعد ذلك، ولا تكتفِ بملاحظة جانبية قصيرة أو جملة مبتورة.
+3. لا تكرر القصة التاريخية أو أصل المشكلة من مرحلة الفهم، ولا تكتب أسئلة اختبار أو تمارين للحل.
+4. قدّم هذه الصياغة الكاملة بأسلوب جديد ومختلف تماماً عن الصياغات السابقة التالية:
+${priorList.length > 0 ? priorList.map((t, i) => `${i + 1}. ${t}`).join('\n') : 'لا توجد صياغات سابقة بعد.'}`,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              angle: { type: Type.STRING, description: 'عنوان قصير لأسلوب الصياغة الأبسط ينتهي بنقطتين' },
+              explanation: {
+                type: Type.STRING,
+                description: 'إعادة شرح متكاملة وبسيطة لكامل الفقرة من البداية إلى النهاية في 2 إلى 4 جمل واضحة',
+              },
+            },
+            required: ['angle', 'explanation'],
+          },
+        },
+      });
+      const item = JSON.parse((response.text ?? '{}').trim());
+      res.json({ item });
+      return;
+    }
+
+    if (mode === 'major-examples') {
+      const count = Math.max(1, Math.min(3, Number(requestedCount) || 3));
+      const usedTitles = Array.isArray(existingTitles)
+        ? existingTitles.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).slice(-20)
+        : [];
+      const response = await generateWithRetry(ai, {
+        model: 'gemini-4-hydrogen',
+        contents: `أنت معلم رياضيات جامعي تصمم أمثلة تطبيقية واقعية ودقيقة لطلاب السنة الأولى.
+الدرس: "${lessonTitle}"
+التوصيف المسموح فقط: "${syllabusScope || 'معنى العدد والكمية، العد والمقارنة والترتيب، القيمة المكانية، قراءة الأعداد وكتابتها، التقريب'}"
+تخصص الطالب: "${major || 'الهندسة والتقنية'}"
+المطلوب: توليد ${count} أمثلة جديدة ومختلفة داخل تخصص "${major || 'الهندسة والتقنية'}".
+${notationHint}
+
+قواعد صارمة:
+1. التزم حرفياً بتوصيف الدرس المذكور فقط: أعداد صحيحة موجبة وصفر، كمية وحزم عشرات، مقارنة (>, <, =)، قيمة مكانية، قراءة وكتابة، وتقريب (≈). يُمنع تماماً ذكر الضرب أو القسمة أو الكسور أو الفواصل العشرية أو المعادلات الجبرية.
+2. لا تكرر القصص التاريخية ولا تخترع أرقاماً أو حقائق غير واقعية في التخصص.
+3. لا تكرر أي عنوان من العناوين السابقة:
+${usedTitles.length > 0 ? usedTitles.map((t, i) => `${i + 1}. ${t}`).join('\n') : 'لا يوجد.'}`,
         config: {
           responseMimeType: 'application/json',
           responseSchema: {
@@ -117,17 +213,108 @@ ${selfContainedRule}
             items: {
               type: Type.OBJECT,
               properties: {
-                title: { type: Type.STRING, description: 'عنوان قصير وجذاب للتطبيق' },
-                context: { type: Type.STRING, description: 'المجال أو المادة الجامعية' },
-                explanation: { type: Type.STRING, description: 'شرح واضح ومباشر في سطرين أو ثلاثة' },
+                topicBadge: {
+                  type: Type.STRING,
+                  description: 'أحد موضوعات الدرس فقط: معنى العدد والكمية / المقارنة والترتيب / القيمة المكانية / قراءة الأعداد وكتابتها / التقريب',
+                },
+                title: { type: Type.STRING, description: 'عنوان واضح وعملي للمثال في التخصص' },
+                scenario: { type: Type.STRING, description: 'شرح واقعي مختصر للمثال في سطرين إلى ثلاثة' },
+                numericalCue: { type: Type.STRING, description: 'خلاصة رقمية واضحة مثل 4,509 > 4,095 أو 2,480 ≈ 2,500' },
+                visual: visualSchema,
               },
-              required: ['title', 'context', 'explanation'],
+              required: ['topicBadge', 'title', 'scenario', 'numericalCue', 'visual'],
             },
           },
         },
       });
       const items = JSON.parse((response.text ?? '[]').trim());
       res.json({ items });
+      return;
+    }
+
+    if (mode === 'life-business-tech-examples') {
+      const count = Math.max(1, Math.min(5, Number(requestedCount) || 5));
+      const usedTitles = Array.isArray(existingTitles)
+        ? existingTitles.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).slice(-25)
+        : [];
+      const response = await generateWithRetry(ai, {
+        model: 'gemini-4-hydrogen',
+        contents: `أنت مصمم أمثلة تعليمية واقعية تربط الرياضيات الأساسية بالحياة اليومية والأعمال والتكنولوجيا.
+الدرس: "${lessonTitle}"
+التوصيف المسموح فقط: "${syllabusScope || 'معنى العدد والكمية، العد والمقارنة والترتيب، القيمة المكانية، قراءة الأعداد وكتابتها، التقريب'}"
+المطلوب: توليد ${count} أمثلة جديدة متنوعة موزعة بين المجالات الثلاثة (الحياة اليومية، الأعمال والتجارة، التكنولوجيا).
+${notationHint}
+
+قواعد صارمة:
+1. التزم حرفياً بتوصيف الدرس المذكور فقط (أعداد صحيحة وصفر، مقارنة وترتيب، قيمة مكانية، قراءة وكتابة، تقريب). ممنوع تماماً الضرب أو القسمة أو الكسور أو الفواصل العشرية أو الجبر.
+2. اجعل الأمثلة واقعية تماماً وملموسة في الحياة اليومية والأعمال والتكنولوجيا.
+3. لا تكرر أي عنوان من العناوين السابقة:
+${usedTitles.length > 0 ? usedTitles.map((t, i) => `${i + 1}. ${t}`).join('\n') : 'لا يوجد.'}`,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                category: {
+                  type: Type.STRING,
+                  description: 'الحياة اليومية أو الأعمال والتجارة أو التكنولوجيا',
+                },
+                topicBadge: {
+                  type: Type.STRING,
+                  description: 'موضوع الدرس المرتبط: معنى العدد والكمية / المقارنة والترتيب / القيمة المكانية / قراءة الأعداد وكتابتها / التقريب',
+                },
+                title: { type: Type.STRING, description: 'عنوان واضح للمثال' },
+                scenario: { type: Type.STRING, description: 'شرح عملي مختصر في سطرين أو ثلاثة' },
+                numericalCue: { type: Type.STRING, description: 'خلاصة رقمية واضحة بدون عمليات غير مدروسة' },
+                visual: visualSchema,
+              },
+              required: ['category', 'topicBadge', 'title', 'scenario', 'numericalCue', 'visual'],
+            },
+          },
+        },
+      });
+      const items = JSON.parse((response.text ?? '[]').trim());
+      res.json({ items });
+      return;
+    }
+
+    if (mode === 'example-image') {
+      const domainLabel = major || 'الحياة اليومية والأعمال';
+      const promptText = `Create a clean, modern flat technical & editorial illustration on a bright crisp background (4:3 aspect ratio) illustrating this exact educational math concept for university beginners:
+Domain: ${domainLabel}
+Topic: ${exampleTitle || lessonTitle}
+Scenario: ${exampleScenario || syllabusScope || ''}
+Key numbers/symbols: ${numericalCue || ''}
+Strict visual rules:
+- Depict realistic, clear visual objects matching the scenario (${domainLabel}) alongside clean visual number counters, comparison bars, or place-value blocks.
+- Only show whole numbers, zero (0), comparisons (> or <), or rounding (≈) — NO multiplication symbols, division, fractions, decimals, or algebra equations.
+- Keep the composition uncluttered, educational, crisp, and legible without distorted gibberish text.`;
+      try {
+        const imgResponse = await generateWithRetry(ai, {
+          model: 'gemini-3.1-flash-lite-image',
+          contents: {
+            parts: [{ text: promptText }],
+          },
+          config: {
+            imageConfig: {
+              aspectRatio: '4:3',
+            },
+          },
+        });
+        for (const part of imgResponse.candidates?.[0]?.content?.parts ?? []) {
+          if (part.inlineData?.data) {
+            const mime = part.inlineData.mimeType ?? 'image/png';
+            res.json({ imageUrl: `data:${mime};base64,${part.inlineData.data}` });
+            return;
+          }
+        }
+        res.json({ fallback: true });
+      } catch (imgErr) {
+        console.warn('Example image generation fallback:', imgErr);
+        res.json({ fallback: true });
+      }
       return;
     }
 

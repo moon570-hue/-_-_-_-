@@ -2,17 +2,15 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   Eye,
-  FlaskConical,
   GraduationCap,
   HelpCircle,
-  Lightbulb,
   Sparkles,
   XCircle,
 } from 'lucide-react';
 import type {
-  ApplicationItem,
   ExerciseItem,
   LessonData,
   NotationMode,
@@ -21,7 +19,7 @@ import type {
 import { formatMathText, isMathAnswerCorrect } from '../utils/notation';
 import { ConceptSkillsAccordion } from './ConceptSkillsAccordion';
 import { ExplorationChalkboard } from './ExplorationChalkboard';
-import { InteractiveSimulation } from './InteractiveSimulation';
+import { MajorExamplesTab } from './MajorExamplesTab';
 import { MasteryComparisonSim } from './MasteryComparisonSim';
 import { VisualAnchorGraphic } from './VisualAnchorGraphic';
 
@@ -37,21 +35,19 @@ interface LessonPlayerScreenProps {
   onBackToIndex: () => void;
 }
 
-interface GeneratedExperiment {
-  title: string;
-  instruction: string;
-  observation: string;
-}
+type OuterStationKey = 'understanding' | 'mastery' | 'exercises' | 'anchor';
 
-const STATION_LABELS = [
-  '1. العنوان والملخص',
-  '2. قانون المحاضرة الجاف',
-  '3. مشكلة العلماء القدماء',
-  '4. التعريف والتمرين المحلول',
-  '5. البرهان والمحاكاة التفاعلية',
-  '6. تطبيقات وتخصصك',
-  '7. التمارين المتدرجة',
-  '8. المرسّخ البصري',
+const LESSON_1_STATIONS: { key: OuterStationKey; label: string }[] = [
+  { key: 'understanding', label: 'مرحلة الفهم' },
+  { key: 'mastery', label: 'الإتقان' },
+  { key: 'anchor', label: '3. المرسّخ البصري' },
+];
+
+const STANDARD_STATIONS: { key: OuterStationKey; label: string }[] = [
+  { key: 'understanding', label: '1. العنوان والملخص' },
+  { key: 'mastery', label: '2. قانون المحاضرة الجاف' },
+  { key: 'exercises', label: '3. التمارين المتدرجة' },
+  { key: 'anchor', label: '4. المرسّخ البصري' },
 ];
 
 export function LessonPlayerScreen({
@@ -83,15 +79,18 @@ export function LessonPlayerScreen({
   // Warmup state
   const [warmupSelected, setWarmupSelected] = useState<number | null>(null);
 
-  // Stations state (0..7)
+  // Stations state
+  const stations = lesson.id === 1 ? LESSON_1_STATIONS : STANDARD_STATIONS;
+  const maxStationIdx = stations.length - 1;
   const [internalStationIdx, setInternalStationIdx] = useState(0);
   const stationIdx =
     controlledStationIdx !== undefined
-      ? Math.max(0, Math.min(7, controlledStationIdx))
+      ? Math.max(0, Math.min(maxStationIdx, controlledStationIdx))
       : internalStationIdx;
+  const activeStationKey: OuterStationKey = stations[stationIdx]?.key ?? 'understanding';
 
   function updateLessonStep(nextPhase: 'skip-gate' | 'warmup' | 'stations', nextStationIdx: number) {
-    const clampedStation = Math.max(0, Math.min(7, nextStationIdx));
+    const clampedStation = Math.max(0, Math.min(maxStationIdx, nextStationIdx));
     if (onStepChange) {
       onStepChange(nextPhase, clampedStation);
     }
@@ -104,16 +103,9 @@ export function LessonPlayerScreen({
   }
   const [activeSymbolIdx, setActiveSymbolIdx] = useState<number | null>(null);
   const [dryRecallChoice, setDryRecallChoice] = useState<number | null>(null);
+  const [masteryTab, setMasteryTab] = useState<'concepts' | 'major' | 'exercises'>('concepts');
 
   // Gemini AI expansion states
-  const [aiExperiments, setAiExperiments] = useState<GeneratedExperiment[]>([]);
-  const [expLoading, setExpLoading] = useState(false);
-  const [expError, setExpError] = useState<string | null>(null);
-
-  const [aiMajorApps, setAiMajorApps] = useState<ApplicationItem[]>([]);
-  const [appsLoading, setAppsLoading] = useState(false);
-  const [appsError, setAppsError] = useState<string | null>(null);
-
   const [extraExercises, setExtraExercises] = useState<ExerciseItem[]>([]);
   const [exLoading, setExLoading] = useState(false);
   const [exError, setExError] = useState<string | null>(null);
@@ -146,53 +138,6 @@ export function LessonPlayerScreen({
 
   function enterStationsFromSkipOrWarmup() {
     updateLessonStep('stations', 0);
-  }
-
-  async function handleGenerateMoreExperiments() {
-    setExpLoading(true);
-    setExpError(null);
-    try {
-      const res = await fetch('/api/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'more-experiments',
-          lessonTitle: lesson.title,
-          notation,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'تعذر توليد تجارب إضافية');
-      setAiExperiments((prev) => [...prev, ...(data.items ?? [])]);
-    } catch (err) {
-      setExpError(err instanceof Error ? err.message : 'تعذر الاتصال بالخادم');
-    } finally {
-      setExpLoading(false);
-    }
-  }
-
-  async function handleGenerateMajorExamples() {
-    setAppsLoading(true);
-    setAppsError(null);
-    try {
-      const res = await fetch('/api/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'major-examples',
-          lessonTitle: lesson.title,
-          major: user.major,
-          notation,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'تعذر توليد أمثلة من تخصصك');
-      setAiMajorApps(data.items ?? []);
-    } catch (err) {
-      setAppsError(err instanceof Error ? err.message : 'تعذر الاتصال بالخادم');
-    } finally {
-      setAppsLoading(false);
-    }
   }
 
   async function handleGenerateMoreExercises() {
@@ -257,6 +202,204 @@ export function LessonPlayerScreen({
   function appendKeypadToken(token: string) {
     const formatted = formatMathText(token, notation);
     setAnswerInput((prev) => prev + formatted);
+  }
+
+  const passedCount = allExercises.filter((ex) => passedExercises[ex.id]).length;
+
+  function getExerciseTierLabel(idx: number) {
+    if (idx <= 1) return 'تمهيدي موجّه';
+    if (idx <= 3) return 'تطبيق متوسط';
+    return 'تحدٍّ متقدّم';
+  }
+
+  function renderExercisesWorkspace({
+    showStationHeader,
+    showAiGenerate,
+  }: {
+    showStationHeader: boolean;
+    showAiGenerate: boolean;
+  }) {
+    if (!currentExercise) return null;
+
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            {showStationHeader ? (
+              <div className="text-xs font-semibold text-blue-700">
+                {formatMathText(`المحطة ${stationIdx + 1} · التمارين المتدرجة بالتغيير البسيط`, notation)}
+              </div>
+            ) : (
+              <div className="text-xs font-semibold text-blue-700">
+                تدرّب من الأسهل والأكثر توجيهاً إلى التمارين الأدق ضمن الدرس
+              </div>
+            )}
+            <h2 className="font-display text-xl font-bold text-slate-900">
+              {showStationHeader ? 'درّب عينك على التقاط الفرق الدقيق' : 'التمارين المتدرجة'} (
+              {formatMathText(`${exerciseIdx + 1} / ${allExercises.length}`, notation)})
+            </h2>
+          </div>
+
+          {showAiGenerate && (
+            <button
+              type="button"
+              disabled={exLoading}
+              onClick={handleGenerateMoreExercises}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>{exLoading ? 'جاري التوليد...' : 'توليد المزيد من التمارين'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Exercise switcher dots */}
+        <div className="flex flex-wrap gap-2">
+          {allExercises.map((ex, idx) => (
+            <button
+              key={ex.id}
+              type="button"
+              onClick={() => selectExerciseIndex(idx)}
+              className={`min-h-[36px] min-w-[36px] rounded-lg px-3 text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                exerciseIdx === idx
+                  ? 'bg-blue-700 text-white'
+                  : passedExercises[ex.id]
+                    ? 'border border-emerald-300 bg-emerald-50 text-emerald-800'
+                    : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              {formatMathText(String(idx + 1), notation)}
+            </button>
+          ))}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-amber-800">
+              ما الجديد هنا؟ {formatMathText(currentExercise.differenceNote, notation)}
+            </div>
+            <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-800">
+              {getExerciseTierLabel(exerciseIdx)}
+            </span>
+          </div>
+
+          <div className="font-display text-lg font-bold text-slate-900">
+            {formatMathText(currentExercise.prompt, notation)}
+          </div>
+
+          <div className="space-y-3">
+            <label htmlFor="exercise-answer-input" className="block text-xs font-semibold text-slate-700">
+              اكتب إجابتك هنا (بالعربية أو الإنجليزية):
+            </label>
+            <input
+              id="exercise-answer-input"
+              type="text"
+              value={answerInput}
+              onChange={(e) => {
+                setAnswerInput(e.target.value);
+                if (exerciseStatus !== 'idle') setExerciseStatus('idle');
+              }}
+              placeholder="أدخل الناتج..."
+              className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 font-math text-base text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            />
+
+            {/* Mini Math Keypad */}
+            <div className="flex flex-wrap gap-1.5" aria-label="لوحة رموز رياضية مساعدة">
+              {(currentExercise.keypadHints ?? ['0', '1', '2', '3', '-', '/', '^', '{x}']).map((tok) => (
+                <button
+                  key={tok}
+                  type="button"
+                  onClick={() => appendKeypadToken(tok)}
+                  className="min-h-[38px] min-w-[40px] rounded-lg border border-slate-200 bg-white px-3 font-math text-sm font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                >
+                  {formatMathText(tok, notation)}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setAnswerInput('')}
+                className="min-h-[38px] rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                مسح
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={handleCheckExercise}
+              className="min-h-[42px] rounded-xl bg-blue-700 px-5 py-2 text-xs font-bold text-white hover:bg-blue-800 transition-colors cursor-pointer"
+            >
+              تصحيح الإجابة
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSteps((s) => !s)}
+              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              <Eye className="h-4 w-4" />
+              <span>{showSteps ? 'إخفاء الخطوات' : 'عرض الإجابة والخطوات'}</span>
+            </button>
+          </div>
+
+          {exerciseStatus === 'correct' && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-bold text-emerald-900">
+              <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0" />
+              <span>إجابة دقيقة! التقطت الفكرة بنجاح.</span>
+            </div>
+          )}
+
+          {exerciseStatus === 'wrong' && (
+            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm font-medium text-rose-900">
+              <XCircle className="h-5 w-5 text-rose-700 shrink-0" />
+              <span>
+                {attemptCount >= 2
+                  ? 'لا بأس! عرضنا لك خطوات الحل بالأسفل لتتضح الفكرة وتنتقل للتمرين التالي.'
+                  : 'قريبة جداً! راجع الإشارة أو التفصيل الذي تغير وجرب مرة ثانية.'}
+              </span>
+            </div>
+          )}
+
+          {showSteps && (
+            <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+              <div className="text-xs font-bold text-blue-800">
+                الإجابة الصحيحة:{' '}
+                <span className="font-math">{formatMathText(currentExercise.displayAnswer, notation)}</span>
+              </div>
+              <ol className="space-y-1 text-xs text-slate-700 list-decimal list-inside">
+                {currentExercise.steps.map((st, idx) => (
+                  <li key={idx}>{formatMathText(st, notation)}</li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </div>
+
+        {showAiGenerate && exError && (
+          <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900">
+            {exError}
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <span>
+            {coreFiveDone
+              ? 'أكملت التمارين الأساسية الخمسة بنجاح!'
+              : formatMathText('جرّب حل التمارين من 1 إلى 5 بالتدرّج لاكتشاف الفروق الدقيقة.', notation)}
+          </span>
+          {exerciseIdx + 1 < allExercises.length && (
+            <button
+              type="button"
+              onClick={() => selectExerciseIndex(exerciseIdx + 1)}
+              className="font-bold text-blue-700 hover:underline cursor-pointer"
+            >
+              التمرين التالي ←
+            </button>
+          )}
+        </div>
+      </div>
+    );
   }
 
   // ------------------ SKIP GATE VIEW ------------------
@@ -422,50 +565,42 @@ export function LessonPlayerScreen({
         </button>
 
         <div className="text-xs font-medium text-slate-500 tabular-nums">
-          {formatMathText(`الدرس ${lesson.id} · المحطة ${stationIdx + 1} من 8`, notation)}
+          {formatMathText(`الدرس ${lesson.id} · المحطة ${stationIdx + 1} من ${stations.length}`, notation)}
         </div>
       </div>
 
       {/* Interactive Station Stepper */}
       <div
-        className="flex gap-1.5 overflow-x-auto pb-1 md:grid md:grid-cols-4 md:gap-2 md:overflow-visible md:pb-0"
+        className={`flex gap-1.5 overflow-x-auto pb-1 md:grid ${
+          lesson.id === 1 ? 'md:grid-cols-3' : 'md:grid-cols-4'
+        } md:gap-2 md:overflow-visible md:pb-0`}
         role="tablist"
         aria-label="محطات الدرس"
       >
-        {STATION_LABELS.map((label, idx) => {
-          const displayLabel =
-            lesson.id === 1
-              ? idx === 0
-                ? 'مرحلة الفهم'
-                : idx === 1
-                  ? 'الإتقان'
-                  : label
-              : label;
-          return (
-            <button
-              key={label}
-              type="button"
-              role="tab"
-              aria-selected={stationIdx === idx}
-              onClick={() => updateLessonStep('stations', idx)}
-              className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 md:whitespace-normal md:text-center ${
-                stationIdx === idx
-                  ? 'bg-blue-700 text-white'
-                  : idx < stationIdx
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              {formatMathText(displayLabel, notation)}
-            </button>
-          );
-        })}
+        {stations.map((station, idx) => (
+          <button
+            key={station.key}
+            type="button"
+            role="tab"
+            aria-selected={stationIdx === idx}
+            onClick={() => updateLessonStep('stations', idx)}
+            className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer md:whitespace-normal md:text-center ${
+              stationIdx === idx
+                ? 'bg-blue-700 text-white'
+                : idx < stationIdx
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {formatMathText(station.label, notation)}
+          </button>
+        ))}
       </div>
 
       {/* Station Card Content */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 space-y-6">
         {/* STATION 1: Scientific Storytelling Title + Hook Summary + 5-Stage Discovery Journey */}
-        {stationIdx === 0 && (
+        {activeStationKey === 'understanding' && (
           <div className="space-y-6">
             <div className="text-xs font-semibold text-blue-700">
               {formatMathText(lesson.id === 1 ? 'مرحلة الفهم' : 'المحطة 1 · العنوان والملخص', notation)}
@@ -591,442 +726,212 @@ export function LessonPlayerScreen({
           </div>
         )}
 
-        {/* STATION 2: Dry Professor Blackboard Law + Interactive Symbol Translator */}
-        {stationIdx === 1 && (
+        {/* STATION 2: Mastery / Dry Professor Blackboard Law */}
+        {activeStationKey === 'mastery' && (
           <div className="space-y-6">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 2 · الصدمة الجافة وتحفيز الاسترجاع', notation)}</div>
-              <h2 className="font-display text-xl font-bold text-slate-900">
-                هذا ما يكتبه الدكتور على سبورة الجامعة:
-              </h2>
-            </div>
-
-            {/* Reusable Wooden-Framed Colored-Chalk Exploration Chalkboard */}
-            <ExplorationChalkboard lesson={lesson} notation={notation} />
-
-            {lesson.id === 1 && (
+            {lesson.id === 1 ? (
               <>
-                <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 sm:p-5 space-y-1.5 text-right">
-                  <h3 className="font-display text-sm font-bold text-blue-950 sm:text-base">
-                    ثانياً: إعادة النظر في القانون
-                  </h3>
-                  <p className="text-sm leading-relaxed text-slate-800 sm:text-base">
-                    نظرتك إلى القانون: بعد أن عرفت المشكلة التي يحلها الدرس، هل ستظل تراها مجرد رموز على السبورة؟
-                  </p>
+                <div className="space-y-3">
+                  <div className="text-xs font-semibold text-blue-700">
+                    {formatMathText('المحطة 2 · صدمة الحقيقة وتحفيز الاسترجاع', notation)}
+                  </div>
+
+                  {/* Mobile-Friendly 3-Tab Horizontal Switcher (شريط متحرك) */}
+                  <div
+                    className="rounded-xl border border-slate-200 bg-slate-100 p-1.5"
+                    role="tablist"
+                    aria-label="أقسام الإتقان"
+                  >
+                    <div className="flex gap-1.5 overflow-x-auto pb-0.5 sm:grid sm:grid-cols-3 sm:overflow-visible sm:pb-0">
+                      {[
+                        { id: 'concepts' as const, label: 'المفاهيم والمحاكاة', icon: BookOpen },
+                        { id: 'major' as const, label: 'أمثلة من تخصصك', icon: GraduationCap },
+                        { id: 'exercises' as const, label: 'التمارين المتدرجة', icon: Sparkles },
+                      ].map((tab) => {
+                        const Icon = tab.icon;
+                        const isActive = masteryTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() => setMasteryTab(tab.id)}
+                            className={`min-h-[42px] inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-all duration-200 whitespace-nowrap cursor-pointer sm:w-full sm:text-sm ${
+                              isActive
+                                ? 'bg-blue-700 text-white shadow-xs'
+                                : 'text-slate-700 hover:bg-white/80 hover:text-slate-950'
+                            }`}
+                          >
+                            <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-blue-700'}`} />
+                            <span>{tab.label}</span>
+                            {tab.id === 'exercises' && (
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                                  isActive ? 'bg-blue-600 text-blue-50' : 'bg-white text-slate-600'
+                                }`}
+                              >
+                                {formatMathText(`${passedCount}/${allExercises.length}`, notation)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
 
-                <MasteryComparisonSim key={lesson.id} lesson={lesson} notation={notation} />
+                {/* TAB 1: المفاهيم والمحاكاة */}
+                {masteryTab === 'concepts' && (
+                  <div className="space-y-6">
+                    <h2 className="font-display text-xl font-bold text-slate-900">
+                      هذا ما يكتبه الدكتور على سبورة الجامعة:
+                    </h2>
 
-                <ConceptSkillsAccordion key={`concepts-${lesson.id}`} lesson={lesson} notation={notation} />
+                    <ExplorationChalkboard lesson={lesson} notation={notation} />
+
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 sm:p-5 space-y-1.5 text-right">
+                      <h3 className="font-display text-sm font-bold text-blue-950 sm:text-base">
+                        ثانياً: إعادة النظر في القانون
+                      </h3>
+                      <p className="text-sm leading-relaxed text-slate-800 sm:text-base">
+                        نظرتك إلى القانون: بعد أن عرفت المشكلة التي يحلها الدرس، هل ستظل تراها مجرد رموز على السبورة؟
+                      </p>
+                    </div>
+
+                    <MasteryComparisonSim key={lesson.id} lesson={lesson} notation={notation} />
+
+                    <ConceptSkillsAccordion key={`concepts-${lesson.id}`} lesson={lesson} notation={notation} />
+
+                    {/* Quick Retrieval Poll */}
+                    <div className="border-t border-slate-100 pt-5 space-y-3">
+                      <p className="text-sm font-bold text-slate-900">
+                        سؤال سريع لينشط دماغك: {formatMathText(lesson.dryRecallPrompt, notation)}
+                      </p>
+                      <div className="space-y-2">
+                        {lesson.dryRecallOptions.map((opt, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setDryRecallChoice(idx)}
+                            className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-4 py-2.5 text-right text-sm transition-colors cursor-pointer ${
+                              dryRecallChoice === null
+                                ? 'border-slate-200 bg-slate-50 text-slate-800 hover:border-blue-600'
+                                : idx === lesson.dryRecallCorrectIndex
+                                  ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
+                                  : idx === dryRecallChoice
+                                    ? 'border-amber-500 bg-amber-50 text-amber-950'
+                                    : 'border-slate-200 bg-white text-slate-400'
+                            }`}
+                          >
+                            <span>{formatMathText(opt, notation)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 2: أمثلة من تخصصك */}
+                {masteryTab === 'major' && (
+                  <MajorExamplesTab
+                    key={`${lesson.id}-${user.major}`}
+                    user={user}
+                    lesson={lesson}
+                    notation={notation}
+                    onGoToExercises={() => setMasteryTab('exercises')}
+                  />
+                )}
+
+                {/* TAB 3: التمارين المتدرجة */}
+                {masteryTab === 'exercises' &&
+                  renderExercisesWorkspace({ showStationHeader: false, showAiGenerate: false })}
+              </>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-blue-700">
+                    {formatMathText('المحطة 2 · الصدمة الجافة وتحفيز الاسترجاع', notation)}
+                  </div>
+                  <h2 className="font-display text-xl font-bold text-slate-900">
+                    هذا ما يكتبه الدكتور على سبورة الجامعة:
+                  </h2>
+                </div>
+
+                {/* Reusable Wooden-Framed Colored-Chalk Exploration Chalkboard */}
+                <ExplorationChalkboard lesson={lesson} notation={notation} />
+
+                {/* Interactive Symbol Translator ("Humanizing Notation") — kept for lessons without ConceptSkillsAccordion */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                    <HelpCircle className="h-4 w-4 text-blue-700" />
+                    <span>مترجم الرموز — اضغط على أي رمز لتفهم معناه باللغة البشرية:</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {lesson.symbolGlossary.map((item, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setActiveSymbolIdx(activeSymbolIdx === idx ? null : idx)}
+                        className={`min-h-[40px] rounded-lg border px-3.5 py-2 font-math text-sm font-bold transition-colors ${
+                          activeSymbolIdx === idx
+                            ? 'border-blue-700 bg-blue-700 text-white'
+                            : 'border-slate-200 bg-slate-50 text-slate-900 hover:bg-slate-100'
+                        }`}
+                      >
+                        {formatMathText(item.symbol, notation)}
+                      </button>
+                    ))}
+                  </div>
+                  {activeSymbolIdx !== null && (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-sm text-blue-950">
+                      <strong className="font-math">{formatMathText(lesson.symbolGlossary[activeSymbolIdx].symbol, notation)}:</strong>{' '}
+                      {formatMathText(lesson.symbolGlossary[activeSymbolIdx].humanMeaning, notation)}
+                    </div>
+                  )}
+                </div>
+
+                {/* Quick Retrieval Poll */}
+                <div className="border-t border-slate-100 pt-5 space-y-3">
+                  <p className="text-sm font-bold text-slate-900">
+                    سؤال سريع لينشط دماغك: {formatMathText(lesson.dryRecallPrompt, notation)}
+                  </p>
+                  <div className="space-y-2">
+                    {lesson.dryRecallOptions.map((opt, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setDryRecallChoice(idx)}
+                        className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-4 py-2.5 text-right text-sm transition-colors ${
+                          dryRecallChoice === null
+                            ? 'border-slate-200 bg-slate-50 text-slate-800 hover:border-blue-600'
+                            : idx === lesson.dryRecallCorrectIndex
+                              ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
+                              : idx === dryRecallChoice
+                                ? 'border-amber-500 bg-amber-50 text-amber-950'
+                                : 'border-slate-200 bg-white text-slate-400'
+                        }`}
+                      >
+                        <span>{formatMathText(opt, notation)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </>
             )}
-
-            {/* Interactive Symbol Translator ("Humanizing Notation") */}
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                <HelpCircle className="h-4 w-4 text-blue-700" />
-                <span>مترجم الرموز — اضغط على أي رمز لتفهم معناه باللغة البشرية:</span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {lesson.symbolGlossary.map((item, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setActiveSymbolIdx(activeSymbolIdx === idx ? null : idx)}
-                    className={`min-h-[40px] rounded-lg border px-3.5 py-2 font-math text-sm font-bold transition-colors ${
-                      activeSymbolIdx === idx
-                        ? 'border-blue-700 bg-blue-700 text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    {formatMathText(item.symbol, notation)}
-                  </button>
-                ))}
-              </div>
-              {activeSymbolIdx !== null && (
-                <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-sm text-blue-950">
-                  <strong className="font-math">{formatMathText(lesson.symbolGlossary[activeSymbolIdx].symbol, notation)}:</strong>{' '}
-                  {formatMathText(lesson.symbolGlossary[activeSymbolIdx].humanMeaning, notation)}
-                </div>
-              )}
-            </div>
-
-            {/* Quick Retrieval Poll */}
-            <div className="border-t border-slate-100 pt-5 space-y-3">
-              <p className="text-sm font-bold text-slate-900">
-                سؤال سريع لينشط دماغك: {formatMathText(lesson.dryRecallPrompt, notation)}
-              </p>
-              <div className="space-y-2">
-                {lesson.dryRecallOptions.map((opt, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setDryRecallChoice(idx)}
-                    className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-4 py-2.5 text-right text-sm transition-colors ${
-                      dryRecallChoice === null
-                        ? 'border-slate-200 bg-slate-50 text-slate-800 hover:border-blue-600'
-                        : idx === lesson.dryRecallCorrectIndex
-                          ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
-                          : idx === dryRecallChoice
-                            ? 'border-amber-500 bg-amber-50 text-amber-950'
-                            : 'border-slate-200 bg-white text-slate-400'
-                    }`}
-                  >
-                    <span>{formatMathText(opt, notation)}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
         )}
 
-        {/* STATION 3: Ancient Scientists' Problem + 2-Line Solution */}
-        {stationIdx === 2 && (
+        {/* GRADUATED EXERCISES STATION (for lessons without the Mastery 3-tab switcher) */}
+        {activeStationKey === 'exercises' &&
+          renderExercisesWorkspace({ showStationHeader: true, showAiGenerate: true })}
+
+        {/* FINAL VISUAL ANCHOR STATION */}
+        {activeStationKey === 'anchor' && (
           <div className="space-y-6">
-            <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 3 · لماذا اخترعه الإنسان؟', notation)}</div>
-            <h2 className="font-display text-2xl font-bold text-slate-900">
-              المشكلة التي حيرت العلماء القدماء
-            </h2>
-            <p className="text-base leading-relaxed text-slate-700">
-              {formatMathText(lesson.scientistProblem, notation)}
-            </p>
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-5 space-y-1.5">
-              <div className="flex items-center gap-2 text-sm font-bold text-emerald-900">
-                <Lightbulb className="h-5 w-5 text-emerald-700 shrink-0" />
-                <span>الحل العبقري في سطرين:</span>
-              </div>
-              <p className="text-base font-medium leading-relaxed text-emerald-950">
-                {formatMathText(lesson.twoLineSolution, notation)}
-              </p>
+            <div className="text-xs font-semibold text-blue-700">
+              {formatMathText(`المحطة ${stationIdx + 1} · المرسّخ البصري ليلة الامتحان`, notation)}
             </div>
-          </div>
-        )}
-
-        {/* STATION 4: Simple Definition + Mechanism + Worked Example */}
-        {stationIdx === 3 && (
-          <div className="space-y-6">
-            <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 4 · التعريف البسيط والتمرين المحلول', notation)}</div>
-            <h2 className="font-display text-2xl font-bold text-slate-900">
-              كيف يعمل هذا القانون بلغة بشرية؟
-            </h2>
-            <p className="text-base leading-relaxed text-slate-800">
-              {formatMathText(lesson.simpleDefinition, notation)}
-            </p>
-
-            <div className="space-y-2">
-              <h3 className="text-sm font-bold text-slate-900">آلية العمل خطوة بخطوة:</h3>
-              <ul className="space-y-2 text-sm text-slate-700 list-disc list-inside">
-                {lesson.mechanismPoints.map((pt, idx) => (
-                  <li key={idx} className="leading-relaxed">
-                    {formatMathText(pt, notation)}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 space-y-3">
-              <div className="text-xs font-bold text-blue-800">تمرين محلول:</div>
-              <div className="font-display text-base font-bold text-slate-900">
-                {formatMathText(lesson.workedExample.problem, notation)}
-              </div>
-              <ol className="space-y-1.5 text-sm text-slate-700 list-decimal list-inside">
-                {lesson.workedExample.steps.map((s, idx) => (
-                  <li key={idx}>{formatMathText(s, notation)}</li>
-                ))}
-              </ol>
-              <div className="pt-2 border-t border-slate-200 font-math text-sm font-bold text-emerald-800">
-                الناتج النهائي: {formatMathText(lesson.workedExample.finalAnswer, notation)}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* STATION 5: Scientists' Proof + Interactive Slider Simulation + AI More Experiments */}
-        {stationIdx === 4 && (
-          <div className="space-y-6">
-            <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 5 · برهان العلماء وجرّبها بنفسك', notation)}</div>
-            <h2 className="font-display text-xl font-bold text-slate-900">
-              كيف أثبت العلماء صحة الفكرة وما معنى رموزها؟
-            </h2>
-            <p className="text-sm leading-relaxed text-slate-700">
-              {formatMathText(lesson.proofExplanation, notation)}
-            </p>
-
-            <div className="flex flex-wrap gap-2">
-              {lesson.proofSymbols.map((ps, idx) => (
-                <div key={idx} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                  <span className="font-math font-bold text-slate-900">{formatMathText(ps.symbol, notation)}</span>
-                  <span className="mx-1.5 text-slate-400">·</span>
-                  <span className="text-slate-600">{formatMathText(ps.humanMeaning, notation)}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="border-t border-slate-100 pt-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-display text-base font-bold text-slate-900">
-                    محاكاة تفاعلية (جرّبها بنفسك)
-                  </h3>
-                  <p className="text-xs text-slate-600">{formatMathText(lesson.simulationPrompt, notation)}</p>
-                </div>
-                <button
-                  type="button"
-                  disabled={expLoading}
-                  onClick={handleGenerateMoreExperiments}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <FlaskConical className="h-4 w-4" />
-                  <span>{expLoading ? 'جاري التوليد...' : 'توليد المزيد من التجارب'}</span>
-                </button>
-              </div>
-
-              <InteractiveSimulation simulationId={lesson.simulationId} notation={notation} />
-
-              {expError && (
-                <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900">
-                  {expError}
-                </p>
-              )}
-
-              {aiExperiments.length > 0 && (
-                <div className="space-y-3 pt-2">
-                  <h4 className="text-xs font-bold text-slate-700">تجارب إضافية مقترحة لك:</h4>
-                  {aiExperiments.map((exp, idx) => (
-                    <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-1.5">
-                      <div className="text-sm font-bold text-slate-900">{formatMathText(exp.title, notation)}</div>
-                      <p className="text-xs text-slate-700">{formatMathText(exp.instruction, notation)}</p>
-                      <p className="text-xs font-semibold text-emerald-800">الملاحظة: {formatMathText(exp.observation, notation)}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* STATION 6: Real-World & Major-Specific Applications */}
-        {stationIdx === 5 && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 6 · أين يعيش هذا القانون؟', notation)}</div>
-                <h2 className="font-display text-2xl font-bold text-slate-900">
-                  تطبيقات في الحياة والتكنولوجيا وتخصصك
-                </h2>
-              </div>
-
-              <button
-                type="button"
-                disabled={appsLoading}
-                onClick={handleGenerateMajorExamples}
-                className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 text-xs font-bold text-white hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
-              >
-                <GraduationCap className="h-4 w-4" />
-                <span>{appsLoading ? 'جاري التخصيص...' : `توليد أمثلة من تخصصي (${user.major})`}</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {lesson.applications.map((app, idx) => (
-                <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-2">
-                  <div className="text-xs font-semibold text-blue-700">{formatMathText(app.context, notation)}</div>
-                  <h3 className="font-display text-base font-bold text-slate-900">{formatMathText(app.title, notation)}</h3>
-                  <p className="text-sm leading-relaxed text-slate-600">{formatMathText(app.explanation, notation)}</p>
-                </div>
-              ))}
-            </div>
-
-            {appsError && (
-              <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900">
-                {appsError}
-              </p>
-            )}
-
-            {aiMajorApps.length > 0 && (
-              <div className="space-y-3 border-t border-slate-100 pt-5">
-                <h3 className="text-sm font-bold text-slate-900">أمثلة مخصصة لتخصص {user.major}:</h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  {aiMajorApps.map((app, idx) => (
-                    <div key={idx} className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-1.5">
-                      <div className="text-xs font-semibold text-emerald-800">{formatMathText(app.context, notation)}</div>
-                      <div className="text-sm font-bold text-slate-900">{formatMathText(app.title, notation)}</div>
-                      <p className="text-xs leading-relaxed text-slate-700">{formatMathText(app.explanation, notation)}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* STATION 7: Graduated Variation-Theory Exercises + Math Keypad */}
-        {stationIdx === 6 && currentExercise && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 7 · التمارين المتدرجة بالتغيير البسيط', notation)}</div>
-                <h2 className="font-display text-xl font-bold text-slate-900">
-                  درّب عينك على التقاط الفرق الدقيق ({formatMathText(`${exerciseIdx + 1} / ${allExercises.length}`, notation)})
-                </h2>
-              </div>
-
-              <button
-                type="button"
-                disabled={exLoading}
-                onClick={handleGenerateMoreExercises}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Sparkles className="h-4 w-4" />
-                <span>{exLoading ? 'جاري التوليد...' : 'توليد المزيد من التمارين'}</span>
-              </button>
-            </div>
-
-            {/* Exercise switcher dots */}
-            <div className="flex flex-wrap gap-2">
-              {allExercises.map((ex, idx) => (
-                <button
-                  key={ex.id}
-                  type="button"
-                  onClick={() => selectExerciseIndex(idx)}
-                  className={`min-h-[36px] min-w-[36px] rounded-lg px-3 text-xs font-bold tabular-nums transition-colors ${
-                    exerciseIdx === idx
-                      ? 'bg-blue-700 text-white'
-                      : passedExercises[ex.id]
-                        ? 'border border-emerald-300 bg-emerald-50 text-emerald-800'
-                        : 'border border-slate-200 bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  {formatMathText(String(idx + 1), notation)}
-                </button>
-              ))}
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
-              <div className="text-xs font-semibold text-amber-800">
-                ما الجديد هنا؟ {formatMathText(currentExercise.differenceNote, notation)}
-              </div>
-              <div className="font-display text-lg font-bold text-slate-900">
-                {formatMathText(currentExercise.prompt, notation)}
-              </div>
-
-              <div className="space-y-3">
-                <label htmlFor="exercise-answer-input" className="block text-xs font-semibold text-slate-700">
-                  اكتب إجابتك هنا (بالعربية أو الإنجليزية):
-                </label>
-                <input
-                  id="exercise-answer-input"
-                  type="text"
-                  value={answerInput}
-                  onChange={(e) => {
-                    setAnswerInput(e.target.value);
-                    if (exerciseStatus !== 'idle') setExerciseStatus('idle');
-                  }}
-                  placeholder="أدخل الناتج..."
-                  className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 font-math text-base text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                />
-
-                {/* Mini Math Keypad */}
-                <div className="flex flex-wrap gap-1.5" aria-label="لوحة رموز رياضية مساعدة">
-                  {(currentExercise.keypadHints ?? ['0', '1', '2', '3', '-', '/', '^', '{x}']).map((tok) => (
-                    <button
-                      key={tok}
-                      type="button"
-                      onClick={() => appendKeypadToken(tok)}
-                      className="min-h-[38px] min-w-[40px] rounded-lg border border-slate-200 bg-white px-3 font-math text-sm font-bold text-slate-800 hover:bg-slate-100"
-                    >
-                      {formatMathText(tok, notation)}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setAnswerInput('')}
-                    className="min-h-[38px] rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100"
-                  >
-                    مسح
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={handleCheckExercise}
-                  className="min-h-[42px] rounded-xl bg-blue-700 px-5 py-2 text-xs font-bold text-white hover:bg-blue-800 transition-colors"
-                >
-                  تصحيح الإجابة
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowSteps((s) => !s)}
-                  className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
-                >
-                  <Eye className="h-4 w-4" />
-                  <span>{showSteps ? 'إخفاء الخطوات' : 'عرض الإجابة والخطوات'}</span>
-                </button>
-              </div>
-
-              {exerciseStatus === 'correct' && (
-                <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-bold text-emerald-900">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0" />
-                  <span>إجابة دقيقة! التقطت الفكرة بنجاح.</span>
-                </div>
-              )}
-
-              {exerciseStatus === 'wrong' && (
-                <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm font-medium text-rose-900">
-                  <XCircle className="h-5 w-5 text-rose-700 shrink-0" />
-                  <span>
-                    {attemptCount >= 2
-                      ? 'لا بأس! عرضنا لك خطوات الحل بالأسفل لتتضح الفكرة وتنتقل للتمرين التالي.'
-                      : 'قريبة جداً! راجع الإشارة أو التفصيل الذي تغير وجرب مرة ثانية.'}
-                  </span>
-                </div>
-              )}
-
-              {showSteps && (
-                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
-                  <div className="text-xs font-bold text-blue-800">
-                    الإجابة الصحيحة: <span className="font-math">{formatMathText(currentExercise.displayAnswer, notation)}</span>
-                  </div>
-                  <ol className="space-y-1 text-xs text-slate-700 list-decimal list-inside">
-                    {currentExercise.steps.map((st, idx) => (
-                      <li key={idx}>{formatMathText(st, notation)}</li>
-                    ))}
-                  </ol>
-                </div>
-              )}
-            </div>
-
-            {exError && (
-              <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900">
-                {exError}
-              </p>
-            )}
-
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>
-                {coreFiveDone
-                  ? 'أكملت التمارين الأساسية الخمسة! يمكنك الانتقال للمرسّخ البصري.'
-                  : formatMathText('جرّب حل التمارين من 1 إلى 5 لاكتشاف الفروق الدقيقة.', notation)}
-              </span>
-              {exerciseIdx + 1 < allExercises.length && (
-                <button
-                  type="button"
-                  onClick={() => selectExerciseIndex(exerciseIdx + 1)}
-                  className="font-bold text-blue-700 hover:underline"
-                >
-                  التمرين التالي ←
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* STATION 8: Final Visual Anchor */}
-        {stationIdx === 7 && (
-          <div className="space-y-6">
-            <div className="text-xs font-semibold text-blue-700">{formatMathText('المحطة 8 · المرسّخ البصري ليلة الامتحان', notation)}</div>
             <div className="space-y-2">
               <h2 className="font-display text-2xl font-bold text-slate-900">
                 {formatMathText(lesson.visualAnchor.title, notation)}
@@ -1063,10 +968,10 @@ export function LessonPlayerScreen({
             <span>السابق</span>
           </button>
 
-          {stationIdx < 7 ? (
+          {stationIdx < maxStationIdx ? (
             <button
               type="button"
-              onClick={() => updateLessonStep('stations', Math.min(7, stationIdx + 1))}
+              onClick={() => updateLessonStep('stations', Math.min(maxStationIdx, stationIdx + 1))}
               className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-6 py-2 text-sm font-bold text-white hover:bg-blue-800 transition-colors"
             >
               <span>المحطة التالية</span>
