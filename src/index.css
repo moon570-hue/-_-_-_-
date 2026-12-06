@@ -36,6 +36,95 @@
   background-size: 24px 24px;
 }
 
+/* Distinct thick rustic wooden classroom chalkboard frame */
+.wooden-chalkboard-frame {
+  background-color: #7c471e;
+  background-image:
+    /* Fine vertical & horizontal wood grain fibers */
+    repeating-linear-gradient(
+      91deg,
+      rgba(255, 218, 172, 0.08) 0px,
+      rgba(255, 218, 172, 0.08) 1px,
+      transparent 1px,
+      transparent 5px,
+      rgba(36, 15, 3, 0.18) 5px,
+      rgba(36, 15, 3, 0.18) 7px,
+      transparent 7px,
+      transparent 14px
+    ),
+    repeating-linear-gradient(
+      178deg,
+      rgba(255, 210, 158, 0.06) 0px,
+      transparent 3px,
+      rgba(38, 16, 4, 0.16) 5px,
+      transparent 12px
+    ),
+    /* Warm rustic highlights & aged walnut shadows */
+    radial-gradient(ellipse at 14% 10%, rgba(235, 168, 99, 0.36) 0%, transparent 42%),
+    radial-gradient(ellipse at 86% 24%, rgba(214, 144, 78, 0.22) 0%, transparent 38%),
+    radial-gradient(ellipse at 72% 90%, rgba(40, 16, 4, 0.5) 0%, transparent 48%),
+    linear-gradient(148deg, #a76934 0%, #834b1f 34%, #5e3211 70%, #8c5223 100%);
+  box-shadow:
+    0 12px 26px rgba(15, 23, 42, 0.34),
+    0 4px 10px rgba(45, 20, 5, 0.4),
+    inset 0 2px 1px rgba(255, 234, 202, 0.42),
+    inset 0 -3px 5px rgba(34, 14, 3, 0.8),
+    inset 2px 0 3px rgba(255, 224, 180, 0.2),
+    inset -2px 0 4px rgba(34, 14, 3, 0.55);
+}
+
+/* Matte dark charcoal slate with chalk-dust smudges and deep recess inside wood molding */
+.chalkboard-surface {
+  background-color: #13191c;
+  background-image:
+    /* Chalk-dust eraser wipes & smoky smears */
+    radial-gradient(ellipse 42% 28% at 22% 24%, rgba(241, 245, 249, 0.11) 0%, rgba(226, 232, 240, 0.03) 55%, transparent 78%),
+    radial-gradient(ellipse 46% 30% at 68% 44%, rgba(226, 232, 240, 0.09) 0%, rgba(203, 213, 225, 0.025) 55%, transparent 76%),
+    radial-gradient(ellipse 38% 26% at 34% 78%, rgba(248, 250, 252, 0.085) 0%, transparent 70%),
+    radial-gradient(ellipse 35% 22% at 84% 74%, rgba(186, 230, 253, 0.06) 0%, transparent 72%),
+    /* Faint horizontal chalk wiping streaks */
+    repeating-linear-gradient(
+      176deg,
+      rgba(255, 255, 255, 0.022) 0px,
+      rgba(255, 255, 255, 0.022) 2px,
+      transparent 2px,
+      transparent 13px
+    ),
+    repeating-linear-gradient(
+      124deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 1px,
+      transparent 1px,
+      transparent 9px
+    ),
+    linear-gradient(162deg, #1b2226 0%, #13181b 52%, #0c1012 100%);
+  box-shadow:
+    inset 0 4px 14px rgba(0, 0, 0, 0.86),
+    inset 0 -3px 10px rgba(0, 0, 0, 0.75),
+    inset 4px 0 12px rgba(0, 0, 0, 0.72),
+    inset -4px 0 12px rgba(0, 0, 0, 0.72),
+    0 1px 0 rgba(255, 224, 185, 0.22);
+}
+
+/* Protruding rustic wood chalk tray ledge with dusty rim */
+.chalk-tray {
+  background-color: #703f19;
+  background-image:
+    radial-gradient(ellipse 75% 40% at 50% 0%, rgba(241, 245, 249, 0.18) 0%, transparent 75%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 224, 185, 0.08) 0px,
+      transparent 3px,
+      rgba(36, 16, 4, 0.16) 7px,
+      transparent 14px
+    ),
+    linear-gradient(180deg, #9d612e 0%, #76441d 48%, #47250b 100%);
+  box-shadow:
+    inset 0 2px 1px rgba(255, 232, 198, 0.42),
+    inset 0 -2px 3px rgba(24, 9, 2, 0.75),
+    0 5px 10px rgba(15, 23, 42, 0.38);
+}
+
 /* Custom accessible range slider */
 input[type='range'].math-slider {
   -webkit-appearance: none;

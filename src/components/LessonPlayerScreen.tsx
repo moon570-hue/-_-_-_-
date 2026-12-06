@@ -19,7 +19,10 @@ import type {
   UserProfile,
 } from '../types';
 import { formatMathText, isMathAnswerCorrect } from '../utils/notation';
+import { ConceptSkillsAccordion } from './ConceptSkillsAccordion';
+import { ExplorationChalkboard } from './ExplorationChalkboard';
 import { InteractiveSimulation } from './InteractiveSimulation';
+import { MasteryComparisonSim } from './MasteryComparisonSim';
 import { VisualAnchorGraphic } from './VisualAnchorGraphic';
 
 interface LessonPlayerScreenProps {
@@ -598,87 +601,8 @@ export function LessonPlayerScreen({
               </h2>
             </div>
 
-            {/* Deep Slate Blackboard / Lesson 1 Decimal System Visual Card */}
-            {lesson.id === 1 ? (
-              <div className="rounded-2xl bg-slate-900 p-4 sm:p-5 text-white space-y-3 text-right">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-                  <div className="text-xs font-semibold text-blue-300">
-                    النظام العشري الذي توصلنا إليه
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    {formatMathText('10 رموز فقط تكتب أي عدد', notation)}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-medium text-slate-300 ml-1">
-                    الأرقام:
-                  </span>
-                  {['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
-                    <span
-                      key={d}
-                      className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-md border border-slate-700 bg-slate-800/90 font-math text-sm sm:text-base font-bold text-white tabular-nums"
-                    >
-                      {formatMathText(d, notation)}
-                    </span>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-center" dir="ltr">
-                  {[
-                    {
-                      place: 'الألوف',
-                      digit: '5',
-                      value: '5,000',
-                      border: 'border-violet-400/35 bg-violet-500/10',
-                      label: 'text-violet-300',
-                      valColor: 'text-violet-200',
-                    },
-                    {
-                      place: 'المئات',
-                      digit: '5',
-                      value: '500',
-                      border: 'border-blue-400/35 bg-blue-500/10',
-                      label: 'text-blue-300',
-                      valColor: 'text-blue-200',
-                    },
-                    {
-                      place: 'العشرات',
-                      digit: '5',
-                      value: '50',
-                      border: 'border-emerald-400/35 bg-emerald-500/10',
-                      label: 'text-emerald-300',
-                      valColor: 'text-emerald-200',
-                    },
-                    {
-                      place: 'الآحاد',
-                      digit: '5',
-                      value: '5',
-                      border: 'border-amber-400/35 bg-amber-500/10',
-                      label: 'text-amber-300',
-                      valColor: 'text-amber-200',
-                    },
-                  ].map((col) => (
-                    <div key={col.place} className={`rounded-xl border px-2 py-2 space-y-0.5 ${col.border}`}>
-                      <div className={`text-[11px] font-semibold ${col.label}`}>{col.place}</div>
-                      <div className="font-math text-lg font-bold text-white tabular-nums">
-                        {formatMathText(col.digit, notation)}
-                      </div>
-                      <div className={`text-[11px] font-medium tabular-nums ${col.valColor}`} dir="rtl">
-                        {formatMathText(`قيمته: ${col.value}`, notation)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-2xl bg-slate-900 p-6 sm:p-8 text-center text-white space-y-2">
-                <div className="text-xs text-slate-400">{formatMathText(lesson.drySubtitle, notation)}</div>
-                <div className="font-math text-2xl font-bold tracking-wide text-white sm:text-3xl" dir="ltr">
-                  {formatMathText(lesson.dryLaw, notation)}
-                </div>
-              </div>
-            )}
+            {/* Reusable Wooden-Framed Colored-Chalk Exploration Chalkboard */}
+            <ExplorationChalkboard lesson={lesson} notation={notation} />
 
             {lesson.id === 1 && (
               <>
@@ -691,7 +615,9 @@ export function LessonPlayerScreen({
                   </p>
                 </div>
 
-                <Lesson1TallyVsDecimalSim notation={notation} />
+                <MasteryComparisonSim key={lesson.id} lesson={lesson} notation={notation} />
+
+                <ConceptSkillsAccordion key={`concepts-${lesson.id}`} lesson={lesson} notation={notation} />
               </>
             )}
 
@@ -1159,236 +1085,6 @@ export function LessonPlayerScreen({
         </div>
       </section>
     </main>
-  );
-}
-
-function Lesson1TallyVsDecimalSim({ notation }: { notation: NotationMode }) {
-  const [selectedNumber, setSelectedNumber] = useState(24);
-
-  const hundreds = Math.floor(selectedNumber / 100);
-  const tens = Math.floor((selectedNumber % 100) / 10);
-  const ones = selectedNumber % 10;
-
-  const placeColumns: Array<{
-    key: string;
-    label: string;
-    digit: number;
-    valueText: string;
-    accentClass: string;
-    labelClass: string;
-    digitClass: string;
-    valueClass: string;
-  }> = [];
-
-  if (selectedNumber >= 100) {
-    placeColumns.push({
-      key: 'hundreds',
-      label: 'المئات',
-      digit: hundreds,
-      valueText: `قيمتها ${hundreds * 100}`,
-      accentClass: 'border-blue-200 bg-blue-50/80',
-      labelClass: 'text-blue-800',
-      digitClass: 'text-blue-950',
-      valueClass: 'text-blue-700',
-    });
-  }
-
-  if (selectedNumber >= 10) {
-    placeColumns.push({
-      key: 'tens',
-      label: 'العشرات',
-      digit: tens,
-      valueText: tens === 0 ? 'تحفظ الخانة الفارغة' : `قيمتها ${tens * 10}`,
-      accentClass: 'border-emerald-200 bg-emerald-50/80',
-      labelClass: 'text-emerald-800',
-      digitClass: 'text-emerald-950',
-      valueClass: 'text-emerald-700',
-    });
-  }
-
-  placeColumns.push({
-    key: 'ones',
-    label: 'الآحاد',
-    digit: ones,
-    valueText: ones === 0 ? 'تحفظ الخانة الفارغة' : `قيمتها ${ones}`,
-    accentClass: 'border-amber-200 bg-amber-50/80',
-    labelClass: 'text-amber-800',
-    digitClass: 'text-amber-950',
-    valueClass: 'text-amber-700',
-  });
-
-  const placeBreakdownParts: string[] = [];
-  if (selectedNumber >= 100) {
-    placeBreakdownParts.push(`${hundreds} مئات`);
-  }
-  if (selectedNumber >= 10) {
-    placeBreakdownParts.push(`${tens} عشرات`);
-  }
-  placeBreakdownParts.push(`${ones} آحاد`);
-  const placeBreakdownLine = placeBreakdownParts.join(' + ');
-
-  const marksDensityClass =
-    selectedNumber <= 20
-      ? 'text-lg gap-x-1.5 gap-y-1.5 leading-snug'
-      : selectedNumber <= 75
-        ? 'text-base gap-x-1 gap-y-1 leading-tight'
-        : 'text-xs gap-x-0.5 gap-y-0.5 leading-none';
-
-  const tallyObservation =
-    selectedNumber <= 12
-      ? 'عدد قليل من العلامات يمكن تمييزه وعدّه بنظرة واحدة.'
-      : selectedNumber <= 60
-        ? 'تبدأ الخطوط بالتزاحم، فتحتاج إلى عدّها واحدةً تلو الأخرى لمعرفة الكمية.'
-        : 'كثافة عالية من الخطوط المتشابهة؛ يصعب عدّها أو تمييزها بسرعة بنظرة خاطفة.';
-
-  return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 sm:p-5 space-y-4 text-right">
-      <h3 className="font-display text-sm font-bold text-slate-900 sm:text-base">
-        ثالثاً: المحاكاة التفاعلية
-      </h3>
-
-      {/* Top control block */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label
-            htmlFor="l1-number-sim-slider"
-            className="text-sm font-bold text-slate-900"
-          >
-            جرّب بنفسك: كيف نسجل العدد؟
-          </label>
-          <span
-            className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 font-math text-lg font-bold text-blue-900 tabular-nums"
-            dir="ltr"
-          >
-            {formatMathText(String(selectedNumber), notation)}
-          </span>
-        </div>
-
-        <input
-          id="l1-number-sim-slider"
-          type="range"
-          min={1}
-          max={250}
-          step={1}
-          value={selectedNumber}
-          onChange={(e) => setSelectedNumber(Number(e.target.value))}
-          className="math-slider w-full cursor-pointer"
-        />
-
-        <div className="flex items-center justify-between text-xs font-medium text-slate-500 tabular-nums">
-          <span>{formatMathText('1', notation)}</span>
-          <span>{formatMathText('250', notation)}</span>
-        </div>
-      </div>
-
-      {/* Two comparison cards */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {/* Card 1: Tally Marks System */}
-        <div className="rounded-xl border border-amber-200 bg-white p-4 flex flex-col justify-between space-y-3">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="space-y-0.5">
-                <h4 className="font-display text-sm font-bold text-amber-950">
-                  نظام الخطوط
-                </h4>
-                <div className="text-[11px] font-medium text-amber-800/85">
-                  علامة لكل وحدة
-                </div>
-              </div>
-              <span className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-900 tabular-nums">
-                {formatMathText(`${selectedNumber} علامة`, notation)}
-              </span>
-            </div>
-
-            <div
-              className={`blueprint-grid rounded-lg border border-amber-200/80 p-3 min-h-[144px] max-h-[190px] overflow-y-auto flex flex-wrap content-start font-math font-bold text-amber-900 select-none ${marksDensityClass}`}
-              aria-label={formatMathText(`${selectedNumber} علامة`, notation)}
-            >
-              {Array.from({ length: selectedNumber }, (_, idx) => (
-                <span key={idx} aria-hidden="true" className="inline-block">
-                  |
-                </span>
-              ))}
-            </div>
-          </div>
-
-          <p className="text-xs leading-relaxed text-amber-900/90">
-            {tallyObservation}
-          </p>
-        </div>
-
-        {/* Card 2: Decimal Place-Value System */}
-        <div className="rounded-xl border border-blue-200 bg-white p-4 flex flex-col justify-between space-y-3">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="font-display text-sm font-bold text-blue-950">
-                نظام العد
-              </h4>
-              <span className="rounded-md border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-                {formatMathText('10 رموز (0–9)', notation)}
-              </span>
-            </div>
-
-            <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-3 text-center space-y-1">
-              <div className="text-xs font-semibold text-blue-800">
-                تمثيل العدد بالرموز
-              </div>
-              <div
-                className="font-math text-3xl font-bold tracking-wider text-slate-900 tabular-nums"
-                dir="ltr"
-              >
-                {formatMathText(String(selectedNumber), notation)}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-center text-xs font-bold text-slate-800 sm:text-sm">
-                {formatMathText(placeBreakdownLine, notation)}
-              </div>
-
-              <div
-                className={`grid gap-2 text-center ${
-                  placeColumns.length === 3
-                    ? 'grid-cols-3'
-                    : placeColumns.length === 2
-                      ? 'grid-cols-2'
-                      : 'grid-cols-1'
-                }`}
-                dir="ltr"
-              >
-                {placeColumns.map((col) => (
-                  <div
-                    key={col.key}
-                    className={`rounded-lg border p-2.5 ${col.accentClass}`}
-                  >
-                    <div className={`text-[11px] font-semibold ${col.labelClass}`}>
-                      {col.label}
-                    </div>
-                    <div className={`mt-0.5 font-math text-xl font-bold tabular-nums ${col.digitClass}`}>
-                      {formatMathText(String(col.digit), notation)}
-                    </div>
-                    <div className={`mt-0.5 text-[11px] font-medium ${col.valueClass}`} dir="rtl">
-                      {formatMathText(col.valueText, notation)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <p className="text-xs leading-relaxed text-blue-900/90">
-            {formatMathText(
-              `رموز معدودة ومكان كل رمز يحدّد قيمته بوضوح من أول نظرة (${placeColumns.length} ${placeColumns.length === 1 ? 'خانة' : 'خانات'} فقط).`,
-              notation,
-            )}
-          </p>
-        </div>
-      </div>
-
-      <p className="border-t border-slate-200/80 pt-3 text-xs leading-relaxed text-slate-500">
-        هذه تجربة توضيحية مبسطة لمقارنة أساليب تسجيل العدد، وليست قياساً تاريخياً للوقت أو الجهد.
-      </p>
-    </div>
   );
 }
 
