@@ -272,5 +272,20 @@ test('enforces permanent Self-Contained Explanation Rule across all 7 lessons of
   }
 });
 
+test('Lesson 1 quick recall steps and explanation stay strictly within Lesson 1 syllabus', () => {
+  const lesson1 = ALL_LESSONS.find((l) => l.id === 1);
+  assert.ok(lesson1);
+  assert.ok(lesson1.dryRecallSteps && lesson1.dryRecallSteps.length >= 2);
+  assert.ok(lesson1.dryRecallWhyCorrect && lesson1.dryRecallWhyCorrect.trim().length > 10);
+
+  const combined = [...lesson1.dryRecallSteps, lesson1.dryRecallWhyCorrect].join(' ');
+  assert.equal(/[+\-×÷*/=]/.test(combined), false);
+  for (const mode of ['EN', 'AR'] as const) {
+    const formatted = formatMathText(combined, mode);
+    assert.equal(/\{[a-zA-Z]{1,4}\}/.test(formatted), false);
+  }
+});
+
+
 
 

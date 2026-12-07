@@ -80,6 +80,7 @@ async function generateWithRetry(
 app.post('/api/generate', async (req, res) => {
   const {
     mode,
+    lessonId,
     lessonTitle,
     major,
     notation,
@@ -87,10 +88,15 @@ app.post('/api/generate', async (req, res) => {
     blockTitle,
     blockContent,
     syllabusScope,
+    previousLessonsSummary,
+    category,
+    difficulty,
     coreIdea,
     previousExplanations,
     attemptNumber,
     existingTitles,
+    existingPrompts,
+    sourcePrompt,
     requestedCount,
     exampleTitle,
     exampleScenario,
@@ -107,7 +113,9 @@ app.post('/api/generate', async (req, res) => {
       mode === 'clarify-concept' ||
       mode === 'major-examples' ||
       mode === 'life-business-tech-examples' ||
-      mode === 'example-image'
+      mode === 'example-image' ||
+      mode === 'graduated-category-exercise' ||
+      mode === 'similar-exercise'
     ) {
       res.json({ fallback: true });
       return;
@@ -218,11 +226,14 @@ ${usedTitles.length > 0 ? usedTitles.map((t, i) => `${i + 1}. ${t}`).join('\n') 
                   description: 'أحد موضوعات الدرس فقط: معنى العدد والكمية / المقارنة والترتيب / القيمة المكانية / قراءة الأعداد وكتابتها / التقريب',
                 },
                 title: { type: Type.STRING, description: 'عنوان واضح وعملي للمثال في التخصص' },
-                scenario: { type: Type.STRING, description: 'شرح واقعي مختصر للمثال في سطرين إلى ثلاثة' },
+                scenario: { type: Type.STRING, description: 'الموقف الواقعي مع الأرقام بوضوح' },
+                situationText: { type: Type.STRING, description: 'الموقف: وصف واضح للسيناريو والأرقام المحددة' },
+                howApplied: { type: Type.STRING, description: 'كيف نستخدم المفهوم: شرح تطبيق مفهوم الدرس في هذا الموقف' },
+                whyNeeded: { type: Type.STRING, description: 'لماذا نحتاجه: الفائدة العملية الدقيقة في الواقع' },
                 numericalCue: { type: Type.STRING, description: 'خلاصة رقمية واضحة مثل 4,509 > 4,095 أو 2,480 ≈ 2,500' },
                 visual: visualSchema,
               },
-              required: ['topicBadge', 'title', 'scenario', 'numericalCue', 'visual'],
+              required: ['topicBadge', 'title', 'scenario', 'situationText', 'howApplied', 'whyNeeded', 'numericalCue', 'visual'],
             },
           },
         },
@@ -266,11 +277,14 @@ ${usedTitles.length > 0 ? usedTitles.map((t, i) => `${i + 1}. ${t}`).join('\n') 
                   description: 'موضوع الدرس المرتبط: معنى العدد والكمية / المقارنة والترتيب / القيمة المكانية / قراءة الأعداد وكتابتها / التقريب',
                 },
                 title: { type: Type.STRING, description: 'عنوان واضح للمثال' },
-                scenario: { type: Type.STRING, description: 'شرح عملي مختصر في سطرين أو ثلاثة' },
+                scenario: { type: Type.STRING, description: 'الموقف الواقعي مع الأرقام بوضوح' },
+                situationText: { type: Type.STRING, description: 'الموقف: وصف واضح للسيناريو والأرقام المحددة' },
+                howApplied: { type: Type.STRING, description: 'كيف نستخدم المفهوم: شرح تطبيق مفهوم الدرس في هذا الموقف' },
+                whyNeeded: { type: Type.STRING, description: 'لماذا نحتاجه: الفائدة العملية الدقيقة في الواقع' },
                 numericalCue: { type: Type.STRING, description: 'خلاصة رقمية واضحة بدون عمليات غير مدروسة' },
                 visual: visualSchema,
               },
-              required: ['category', 'topicBadge', 'title', 'scenario', 'numericalCue', 'visual'],
+              required: ['category', 'topicBadge', 'title', 'scenario', 'situationText', 'howApplied', 'whyNeeded', 'numericalCue', 'visual'],
             },
           },
         },
@@ -282,15 +296,14 @@ ${usedTitles.length > 0 ? usedTitles.map((t, i) => `${i + 1}. ${t}`).join('\n') 
 
     if (mode === 'example-image') {
       const domainLabel = major || 'الحياة اليومية والأعمال';
-      const promptText = `Create a clean, modern flat technical & editorial illustration on a bright crisp background (4:3 aspect ratio) illustrating this exact educational math concept for university beginners:
+      const promptText = `Candid, natural, photorealistic documentary photograph (4:3 aspect ratio) capturing this real-world scene:
 Domain: ${domainLabel}
-Topic: ${exampleTitle || lessonTitle}
+Title: ${exampleTitle || lessonTitle}
 Scenario: ${exampleScenario || syllabusScope || ''}
-Key numbers/symbols: ${numericalCue || ''}
-Strict visual rules:
-- Depict realistic, clear visual objects matching the scenario (${domainLabel}) alongside clean visual number counters, comparison bars, or place-value blocks.
-- Only show whole numbers, zero (0), comparisons (> or <), or rounding (≈) — NO multiplication symbols, division, fractions, decimals, or algebra equations.
-- Keep the composition uncluttered, educational, crisp, and legible without distorted gibberish text.`;
+Key context: ${numericalCue || ''}
+Visual style rules:
+- Authentic, bright natural daylight or realistic workplace lighting, real human subject in context (for example a field engineer with clipboard at a construction yard, technician in lab, manager in warehouse, or everyday scene).
+- No floating UI overlays, no cartoonish vectors, and no distorted text or unlearned mathematical formulas.`;
       try {
         const imgResponse = await generateWithRetry(ai, {
           model: 'gemini-3.1-flash-lite-image',
@@ -379,6 +392,128 @@ ${selfContainedRule}
       });
       const items = JSON.parse((response.text ?? '[]').trim());
       res.json({ items });
+      return;
+    }
+
+    if (mode === 'graduated-category-exercise' || mode === 'similar-exercise') {
+      const numericLessonId = Number(lessonId) || 1;
+      const targetCategory =
+        category === 'cumulative' || category === 'integrative' ? category : 'graduated';
+      const targetDifficulty = difficulty === 'medium' ? 'medium' : 'easy';
+      const usedPromptsList = Array.isArray(existingPrompts)
+        ? existingPrompts
+            .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+            .slice(-15)
+        : [];
+
+      const lesson1StrictRule =
+        numericLessonId === 1
+          ? `قاعدة حاسمة للدرس الأول: يُمنع تماماً وبشكل مطلق استخدام أي عملية حسابية (لا جمع + ولا طرح - ولا ضرب × ولا قسمة ÷ ولا كسور ولا أعداد عشرية ولا أعداد سالبة ولا جبر ولا نسب مئوية).
+المسموح فقط: معنى العدد والكمية (الأرقام 0-9، الصفر للخانة الخالية، حزم العشرات)، العد والمقارنة والترتيب، القيمة المكانية، قراءة الأعداد وكتابتها، والتقريب (لأقرب عشرة أو مئة أو ألف).
+احرص على أن تكون الإجابة عدداً صحيحاً موجباً أو 0 (بدون رموز < أو > في الإجابة لتجنب لبس اتجاه RTL).`
+          : `التزم حرفياً بتوصيف الدرس الحالي والدروس السابقة فقط: "${previousLessonsSummary || 'لا توجد دروس سابقة.'}". يُمنع تماماً إدخال أي عملية أو مفهوم من دروس مستقبلية لم تُدرس بعد.`;
+
+      const categoryInstruction =
+        targetCategory === 'graduated'
+          ? `الفئة: "١. التمارين المتدرجة" — تمرين بدرجة صعوبة "${targetDifficulty === 'easy' ? 'سهل' : 'متوسط'}" يركز حصراً على مهارة واحدة من توصيف الدرس الحالي فقط.`
+          : targetCategory === 'cumulative'
+            ? numericLessonId === 1
+              ? `الفئة: "٢. التمارين التراكمية" — بما أن هذا هو الدرس الأول، اجمع بين مهارتين أو أكثر من داخل توصيف الدرس الأول نفسه (مثل قراءة/تكوين عدد مع تقريبه أو مقارنته).`
+              : `الفئة: "٢. التمارين التراكمية" — اربط مهارة الدرس الحالي بمهارة من الدروس السابقة فقط: "${previousLessonsSummary}".`
+            : `الفئة: "٣. التمارين التكاملية" — مسألة حياتية أو هندسية واقعية متعددة الأفكار داخل حدود توصيف الدرس الحالي فقط.`;
+
+      const similarInstruction =
+        mode === 'similar-exercise'
+          ? `المطلوب توليد تمرين مشابه للتدريب بنفس المستوى (${targetDifficulty === 'easy' ? 'سهل' : 'متوسط'}) ونفس المفهوم ("${topicTitle || lessonTitle}") وبأرقام وسيناريو مختلفين تماماً عن التمرين السابق: "${sourcePrompt || ''}".`
+          : `المطلوب توليد تمرين جديد ومختلف تماماً عن التمارين السابقة التالية:\n${usedPromptsList.length > 0 ? usedPromptsList.map((p, i) => `${i + 1}. ${p}`).join('\n') : 'لا يوجد.'}`;
+
+      try {
+        const aiPromise = ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: `أنت معلم رياضيات جامعي تصمم تمريناً واحداً دقيقاً باللغة العربية الفصحى المبسطة.
+الدرس (${numericLessonId}): "${lessonTitle}"
+التوصيف المسموح فقط: "${syllabusScope || ''}"
+${categoryInstruction}
+${similarInstruction}
+${lesson1StrictRule}
+${notationHint}
+
+قواعد صارمة للصياغة والدقة:
+1. لا تخترع أي قاعدة غير علمية، وتأكد من صحة الناتج الرياضي 100%.
+2. "initialHint" (تلميح أولي): إشارة لطيفة لبداية التفكير دون كشف الحل أو الرقم النهائي.
+3. "firstStepHint" (خطوة مساعدة): أول خطوة فعلية في الحل دون إعطاء الناتج النهائي.
+4. "ruleUsed": القاعدة الرياضية الدقيقة المستخدمة في الدرس.
+5. "steps": خطوات الحل الكاملة والمرتبة.
+6. "whyCorrect": تفسير منطقي موجز يوضح لماذا النتيجة صحيحة.
+7. "mistakeClue": تنبيه واضح ولطيف للخطأ الشائع الذي قد يقع فيه الطالب.`,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                topicTitle: { type: Type.STRING, description: 'اسم المهارة أو الموضوع داخل الدرس' },
+                prompt: { type: Type.STRING, description: 'نص المسألة بوضوح (مثل: أوجد... / قرّب... / اكتب...)' },
+                displayAnswer: { type: Type.STRING, description: 'الإجابة النهائية الدقيقة والمختصرة' },
+                acceptableAnswers: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: 'صيغ مقبولة للإجابة مثل ["4509", "4,509"]',
+                },
+                initialHint: { type: Type.STRING, description: 'تلميح أولي لطيف بدون كشف الجواب' },
+                firstStepHint: { type: Type.STRING, description: 'الخطوة الأولى في الحل بدون كشف الناتج النهائي' },
+                ruleUsed: { type: Type.STRING, description: 'القاعدة العلمية المستخدمة' },
+                steps: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: 'خطوات الحل الكاملة خطوة بخطوة',
+                },
+                whyCorrect: { type: Type.STRING, description: 'لماذا هذه الإجابة صحيحة؟' },
+                mistakeClue: { type: Type.STRING, description: 'تلميح عن الخطأ الشائع عند الإجابة الخاطئة' },
+              },
+              required: [
+                'topicTitle',
+                'prompt',
+                'displayAnswer',
+                'acceptableAnswers',
+                'initialHint',
+                'firstStepHint',
+                'ruleUsed',
+                'steps',
+                'whyCorrect',
+                'mistakeClue',
+              ],
+            },
+          },
+        });
+
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('EXERCISE_AI_TIMEOUT')), 4500)
+        );
+        const response = await Promise.race([aiPromise, timeoutPromise]);
+
+        const rawText = (response.text ?? '{}')
+          .trim()
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/```\s*$/i, '')
+          .trim();
+        const parsed = JSON.parse(rawText) as Record<string, unknown>;
+        if (numericLessonId === 1) {
+          const joined = JSON.stringify(parsed);
+          if (
+            /[+×÷*/%^−]/.test(joined) ||
+            /(?:\d\s*-\s*\d|"\s*-\s*\d)/.test(joined) ||
+            /(اجمع|اطرح|اضرب|اقسم|ناتج الجمع|ناتج الطرح|ناتج الضرب|القسمة|كسر عشري|فواصل عشري|معادلة جبرية|جذر تربيعي|الأسس|نسبة مئوية|عدد سالب)/.test(joined)
+          ) {
+            res.json({ fallback: true });
+            return;
+          }
+        }
+        res.json({ item: parsed });
+      } catch (exerciseAiErr) {
+        console.warn('Exercise generation fallback:', exerciseAiErr);
+        res.json({ fallback: true });
+      }
       return;
     }
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,6 +7,7 @@ import {
   Eye,
   GraduationCap,
   HelpCircle,
+  Lock,
   Sparkles,
   XCircle,
 } from 'lucide-react';
@@ -16,9 +17,12 @@ import type {
   NotationMode,
   UserProfile,
 } from '../types';
+import { REQUIRED_EXERCISES_TO_UNLOCK } from '../data/lesson1GraduatedExercises';
+import { ALL_LESSONS } from '../data/unitsData';
 import { formatMathText, isMathAnswerCorrect } from '../utils/notation';
 import { ConceptSkillsAccordion } from './ConceptSkillsAccordion';
 import { ExplorationChalkboard } from './ExplorationChalkboard';
+import { GraduatedExercisesTab } from './GraduatedExercisesTab';
 import { MajorExamplesTab } from './MajorExamplesTab';
 import { MasteryComparisonSim } from './MasteryComparisonSim';
 import { VisualAnchorGraphic } from './VisualAnchorGraphic';
@@ -104,6 +108,64 @@ export function LessonPlayerScreen({
   const [activeSymbolIdx, setActiveSymbolIdx] = useState<number | null>(null);
   const [dryRecallChoice, setDryRecallChoice] = useState<number | null>(null);
   const [masteryTab, setMasteryTab] = useState<'concepts' | 'major' | 'exercises'>('concepts');
+  const [maxUnlockedStationIdx, setMaxUnlockedStationIdx] = useState<number>(() => stationIdx);
+  const effectiveMaxUnlockedIdx = Math.max(maxUnlockedStationIdx, stationIdx);
+  const [masteryExercisesProgress, setMasteryExercisesProgress] = useState({
+    solved: 0,
+    total: REQUIRED_EXERCISES_TO_UNLOCK,
+  });
+
+  const scrollContainerRef = useRef<HTMLElement | null>(null);
+
+  const scrollViewportToTop = useCallback(() => {
+    if (typeof window === 'undefined') return;
+
+    const rafId = window.requestAnimationFrame(() => {
+      try {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch {
+        window.scrollTo(0, 0);
+      }
+
+      const scrollingEl = document.scrollingElement;
+      if (scrollingEl && scrollingEl !== document.documentElement && scrollingEl.scrollTop > 0) {
+        try {
+          scrollingEl.scrollTo({ top: 0, behavior: 'smooth' });
+        } catch {
+          scrollingEl.scrollTop = 0;
+        }
+      }
+
+      let node: HTMLElement | null = scrollContainerRef.current;
+      while (node && node !== document.body && node !== document.documentElement) {
+        if (node.scrollTop > 0) {
+          try {
+            node.scrollTo({ top: 0, behavior: 'smooth' });
+          } catch {
+            node.scrollTop = 0;
+          }
+        }
+        node = node.parentElement;
+      }
+    });
+
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
+
+  useEffect(() => {
+    return scrollViewportToTop();
+  }, [lesson.id, phase, stationIdx, masteryTab, scrollViewportToTop]);
+
+  const handleMasteryExercisesProgress = useCallback((solved: number, total: number) => {
+    setMasteryExercisesProgress((prev) =>
+      prev.solved === solved && prev.total === total ? prev : { solved, total }
+    );
+  }, []);
+
+  const previousLessons = useMemo(
+    () => ALL_LESSONS.filter((l) => l.id < lesson.id),
+    [lesson.id]
+  );
 
   // Gemini AI expansion states
   const [extraExercises, setExtraExercises] = useState<ExerciseItem[]>([]);
@@ -402,11 +464,135 @@ export function LessonPlayerScreen({
     );
   }
 
+  function renderQuickRecallPoll() {
+    const hasSelected = dryRecallChoice !== null;
+    const isCorrectSelection =
+      hasSelected && dryRecallChoice === lesson.dryRecallCorrectIndex;
+    const correctOptionText =
+      lesson.dryRecallOptions[lesson.dryRecallCorrectIndex] ?? '';
+    const recallSteps =
+      lesson.dryRecallSteps && lesson.dryRecallSteps.length > 0
+        ? lesson.dryRecallSteps
+        : null;
+    const recallWhy = lesson.dryRecallWhyCorrect || lesson.twoLineSolution;
+
+    return (
+      <div className="border-t border-slate-100 pt-5 space-y-3 text-right">
+        <p className="text-sm font-bold text-slate-900 sm:text-base">
+          سؤال سريع لينشط دماغك: {formatMathText(lesson.dryRecallPrompt, notation)}
+        </p>
+
+        <div className="space-y-2">
+          {lesson.dryRecallOptions.map((opt, idx) => {
+            const isCorrectOpt = idx === lesson.dryRecallCorrectIndex;
+            const isSelectedOpt = idx === dryRecallChoice;
+
+            let optionStyle =
+              'border-slate-200 bg-slate-50 text-slate-800 hover:border-blue-600 hover:bg-blue-50/40';
+            if (hasSelected) {
+              if (isCorrectOpt) {
+                optionStyle = isSelectedOpt
+                  ? 'border-emerald-600 bg-emerald-100/80 text-emerald-950 font-bold ring-2 ring-emerald-500/25'
+                  : 'border-emerald-500 bg-emerald-50 text-emerald-950 font-bold';
+              } else if (isSelectedOpt) {
+                optionStyle = 'border-rose-500 bg-rose-50 text-rose-950 font-semibold';
+              } else {
+                optionStyle = 'border-slate-200 bg-white text-slate-400';
+              }
+            }
+
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setDryRecallChoice(idx)}
+                className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-right text-sm transition-all cursor-pointer ${optionStyle}`}
+              >
+                <span>{formatMathText(opt, notation)}</span>
+                {hasSelected && isCorrectOpt && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>{isSelectedOpt ? 'إجابتك صحيحة' : 'الإجابة الصحيحة'}</span>
+                  </span>
+                )}
+                {hasSelected && isSelectedOpt && !isCorrectOpt && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-rose-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                    <XCircle className="h-3.5 w-3.5" />
+                    <span>اختيارك غير صحيح</span>
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {hasSelected && (
+          <div
+            className={`rounded-xl border p-3.5 sm:p-4 space-y-2.5 text-right ${
+              isCorrectSelection
+                ? 'border-emerald-300 bg-emerald-50/80 text-emerald-950'
+                : 'border-rose-200 bg-rose-50/70 text-slate-900'
+            }`}
+          >
+            <div className="flex items-start gap-2">
+              {isCorrectSelection ? (
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+              ) : (
+                <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+              )}
+              <div className="space-y-1">
+                <div
+                  className={`text-sm font-bold ${
+                    isCorrectSelection ? 'text-emerald-900' : 'text-rose-900'
+                  }`}
+                >
+                  {isCorrectSelection
+                    ? 'أحسنت! إجابتك صحيحة.'
+                    : 'اختيارك غير صحيح — راجع خطوات الحل أدناه لتصل إلى الإجابة الصحيحة.'}
+                </div>
+                {!isCorrectSelection && (
+                  <div className="text-xs font-bold text-emerald-800 sm:text-sm">
+                    الإجابة الصحيحة:{' '}
+                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-950">
+                      {formatMathText(correctOptionText, notation)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-white/80 bg-white/90 p-3 space-y-2">
+              {recallSteps && (
+                <div className="space-y-1">
+                  <div className="text-xs font-bold text-slate-800">خطوات الحل:</div>
+                  <ol className="list-decimal list-inside space-y-1 text-xs leading-relaxed text-slate-800 sm:text-sm">
+                    {recallSteps.map((step, i) => (
+                      <li key={i}>{formatMathText(step, notation)}</li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+
+              <div
+                className={`${
+                  recallSteps ? 'border-t border-slate-100 pt-2' : ''
+                } text-xs leading-relaxed text-slate-700 sm:text-sm`}
+              >
+                <strong className="text-slate-900">لماذا هذه الإجابة صحيحة؟ </strong>
+                {formatMathText(recallWhy, notation)}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   // ------------------ SKIP GATE VIEW ------------------
   if (phase === 'skip-gate') {
     const q = lesson.skipQuestions[skipIdx];
     return (
-      <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6 space-y-6">
+      <main ref={scrollContainerRef} className="mx-auto max-w-3xl px-4 py-10 sm:px-6 space-y-6">
         <div className="flex items-center justify-between text-xs font-medium text-slate-500">
           <span>بوابة التخطي السريع · {formatMathText(`${skipIdx + 1} / 3`, notation)}</span>
           <button type="button" onClick={onBackToIndex} className="hover:text-slate-900 underline underline-offset-4">
@@ -471,7 +657,7 @@ export function LessonPlayerScreen({
     const isCorrect = warmupSelected === wq.correctIndex;
 
     return (
-      <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6 space-y-6">
+      <main ref={scrollContainerRef} className="mx-auto max-w-3xl px-4 py-10 sm:px-6 space-y-6">
         <div className="flex items-center justify-between text-xs font-medium text-slate-500">
           <span>سؤال مراجعة سريع من الدرس السابق · تنشيط الذاكرة</span>
           <button type="button" onClick={onBackToIndex} className="hover:text-slate-900 underline underline-offset-4">
@@ -552,7 +738,7 @@ export function LessonPlayerScreen({
   const coreFiveDone = lesson.exercises.every((e) => passedExercises[e.id]);
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-6">
+    <main ref={scrollContainerRef} className="mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-6">
       {/* Lesson Header & Station Progress Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
@@ -577,24 +763,55 @@ export function LessonPlayerScreen({
         role="tablist"
         aria-label="محطات الدرس"
       >
-        {stations.map((station, idx) => (
-          <button
-            key={station.key}
-            type="button"
-            role="tab"
-            aria-selected={stationIdx === idx}
-            onClick={() => updateLessonStep('stations', idx)}
-            className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer md:whitespace-normal md:text-center ${
-              stationIdx === idx
-                ? 'bg-blue-700 text-white'
-                : idx < stationIdx
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            {formatMathText(station.label, notation)}
-          </button>
-        ))}
+        {stations.map((station, idx) => {
+          const isNotYetUnlocked = idx > effectiveMaxUnlockedIdx;
+          const isAnchorGateLocked =
+            lesson.id === 1 &&
+            station.key === 'anchor' &&
+            masteryExercisesProgress.solved < REQUIRED_EXERCISES_TO_UNLOCK;
+          const isStationLocked = isNotYetUnlocked || isAnchorGateLocked;
+          const isPastUnlocked = !isStationLocked && idx < stationIdx;
+          const isFutureUnlocked = !isStationLocked && idx > stationIdx;
+
+          return (
+            <button
+              key={station.key}
+              type="button"
+              role="tab"
+              aria-selected={stationIdx === idx}
+              aria-disabled={isStationLocked}
+              disabled={isStationLocked}
+              title={
+                isStationLocked
+                  ? isAnchorGateLocked
+                    ? formatMathText(
+                        `أكمل التمارين الأساسية الـ ${REQUIRED_EXERCISES_TO_UNLOCK} في «التمارين المتدرجة» أولاً`,
+                        notation
+                      )
+                    : 'اضغط على «المحطة التالية» في الأسفل لفتح هذه المحطة'
+                  : undefined
+              }
+              onClick={() => {
+                if (isStationLocked) return;
+                updateLessonStep('stations', idx);
+              }}
+              className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 md:whitespace-normal md:text-center ${
+                stationIdx === idx
+                  ? 'bg-blue-700 text-white'
+                  : isStationLocked
+                    ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                    : isPastUnlocked
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100/70 cursor-pointer'
+                      : isFutureUnlocked
+                        ? 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 cursor-pointer'
+                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 cursor-pointer'
+              }`}
+            >
+              {isStationLocked && <Lock className="h-3.5 w-3.5 shrink-0" />}
+              <span>{formatMathText(station.label, notation)}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Station Card Content */}
@@ -733,7 +950,7 @@ export function LessonPlayerScreen({
               <>
                 <div className="space-y-3">
                   <div className="text-xs font-semibold text-blue-700">
-                    {formatMathText('المحطة 2 · صدمة الحقيقة وتحفيز الاسترجاع', notation)}
+                    مرحلة الإتقان
                   </div>
 
                   {/* Mobile-Friendly 3-Tab Horizontal Switcher (شريط متحرك) */}
@@ -771,7 +988,10 @@ export function LessonPlayerScreen({
                                   isActive ? 'bg-blue-600 text-blue-50' : 'bg-white text-slate-600'
                                 }`}
                               >
-                                {formatMathText(`${passedCount}/${allExercises.length}`, notation)}
+                                {formatMathText(
+                                  `${masteryExercisesProgress.solved}/${masteryExercisesProgress.total}`,
+                                  notation
+                                )}
                               </span>
                             )}
                           </button>
@@ -784,51 +1004,24 @@ export function LessonPlayerScreen({
                 {/* TAB 1: المفاهيم والمحاكاة */}
                 {masteryTab === 'concepts' && (
                   <div className="space-y-6">
-                    <h2 className="font-display text-xl font-bold text-slate-900">
-                      هذا ما يكتبه الدكتور على سبورة الجامعة:
-                    </h2>
+                    <section className="mb-10 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:p-5 space-y-4 text-right">
+                      <h2 className="font-display text-xl font-bold text-slate-900">
+                        هذا ما كنت تراه على سبورة المدرسة:
+                      </h2>
 
-                    <ExplorationChalkboard lesson={lesson} notation={notation} />
+                      <ExplorationChalkboard lesson={lesson} notation={notation} />
 
-                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 sm:p-5 space-y-1.5 text-right">
-                      <h3 className="font-display text-sm font-bold text-blue-950 sm:text-base">
-                        ثانياً: إعادة النظر في القانون
-                      </h3>
-                      <p className="text-sm leading-relaxed text-slate-800 sm:text-base">
-                        نظرتك إلى القانون: بعد أن عرفت المشكلة التي يحلها الدرس، هل ستظل تراها مجرد رموز على السبورة؟
+                      <p className="pt-1 text-sm font-medium leading-relaxed text-slate-700 sm:text-base">
+                        بعد أن عرفت المشكلة التي يحلها الدرس، هل ستظل تراها مجرد رموز على السبورة
                       </p>
-                    </div>
+                    </section>
 
                     <MasteryComparisonSim key={lesson.id} lesson={lesson} notation={notation} />
 
                     <ConceptSkillsAccordion key={`concepts-${lesson.id}`} lesson={lesson} notation={notation} />
 
                     {/* Quick Retrieval Poll */}
-                    <div className="border-t border-slate-100 pt-5 space-y-3">
-                      <p className="text-sm font-bold text-slate-900">
-                        سؤال سريع لينشط دماغك: {formatMathText(lesson.dryRecallPrompt, notation)}
-                      </p>
-                      <div className="space-y-2">
-                        {lesson.dryRecallOptions.map((opt, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            onClick={() => setDryRecallChoice(idx)}
-                            className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-4 py-2.5 text-right text-sm transition-colors cursor-pointer ${
-                              dryRecallChoice === null
-                                ? 'border-slate-200 bg-slate-50 text-slate-800 hover:border-blue-600'
-                                : idx === lesson.dryRecallCorrectIndex
-                                  ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
-                                  : idx === dryRecallChoice
-                                    ? 'border-amber-500 bg-amber-50 text-amber-950'
-                                    : 'border-slate-200 bg-white text-slate-400'
-                            }`}
-                          >
-                            <span>{formatMathText(opt, notation)}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    {renderQuickRecallPoll()}
                   </div>
                 )}
 
@@ -844,8 +1037,15 @@ export function LessonPlayerScreen({
                 )}
 
                 {/* TAB 3: التمارين المتدرجة */}
-                {masteryTab === 'exercises' &&
-                  renderExercisesWorkspace({ showStationHeader: false, showAiGenerate: false })}
+                <div className={masteryTab === 'exercises' ? 'block' : 'hidden'}>
+                  <GraduatedExercisesTab
+                    key={`smart-exercises-${lesson.id}`}
+                    lesson={lesson}
+                    previousLessons={previousLessons}
+                    notation={notation}
+                    onProgressChange={handleMasteryExercisesProgress}
+                  />
+                </div>
               </>
             ) : (
               <>
@@ -892,31 +1092,7 @@ export function LessonPlayerScreen({
                 </div>
 
                 {/* Quick Retrieval Poll */}
-                <div className="border-t border-slate-100 pt-5 space-y-3">
-                  <p className="text-sm font-bold text-slate-900">
-                    سؤال سريع لينشط دماغك: {formatMathText(lesson.dryRecallPrompt, notation)}
-                  </p>
-                  <div className="space-y-2">
-                    {lesson.dryRecallOptions.map((opt, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setDryRecallChoice(idx)}
-                        className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-4 py-2.5 text-right text-sm transition-colors ${
-                          dryRecallChoice === null
-                            ? 'border-slate-200 bg-slate-50 text-slate-800 hover:border-blue-600'
-                            : idx === lesson.dryRecallCorrectIndex
-                              ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
-                              : idx === dryRecallChoice
-                                ? 'border-amber-500 bg-amber-50 text-amber-950'
-                                : 'border-slate-200 bg-white text-slate-400'
-                        }`}
-                      >
-                        <span>{formatMathText(opt, notation)}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                {renderQuickRecallPoll()}
               </>
             )}
           </div>
@@ -953,41 +1129,127 @@ export function LessonPlayerScreen({
         )}
 
         {/* Bottom Navigation inside Lesson */}
-        <div className="flex items-center justify-between border-t border-slate-100 pt-5">
-          <button
-            type="button"
-            disabled={stationIdx === 0}
-            onClick={() => updateLessonStep('stations', Math.max(0, stationIdx - 1))}
-            className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
-              stationIdx === 0
-                ? 'cursor-not-allowed text-slate-300'
-                : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-            }`}
-          >
-            <ArrowRight className="h-4 w-4" />
-            <span>السابق</span>
-          </button>
+        {(() => {
+          const isMasteryGateContext =
+            lesson.id === 1 && activeStationKey === 'mastery' && masteryTab === 'exercises';
+          const solvedRequired = Math.min(
+            masteryExercisesProgress.solved,
+            REQUIRED_EXERCISES_TO_UNLOCK
+          );
+          const isNextStationLocked =
+            isMasteryGateContext &&
+            masteryExercisesProgress.solved < REQUIRED_EXERCISES_TO_UNLOCK;
+          const isMasteryRequirementMet =
+            isMasteryGateContext &&
+            masteryExercisesProgress.solved >= REQUIRED_EXERCISES_TO_UNLOCK;
 
-          {stationIdx < maxStationIdx ? (
-            <button
-              type="button"
-              onClick={() => updateLessonStep('stations', Math.min(maxStationIdx, stationIdx + 1))}
-              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-6 py-2 text-sm font-bold text-white hover:bg-blue-800 transition-colors"
-            >
-              <span>المحطة التالية</span>
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onCompleteLesson(lesson.id)}
-              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-6 py-2 text-sm font-bold text-white hover:bg-emerald-800 transition-colors"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              <span>إنهاء الدرس وحفظ المرسّخ</span>
-            </button>
-          )}
-        </div>
+          return (
+            <div className="border-t border-slate-100 pt-5 space-y-3">
+              {isNextStationLocked && (
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-amber-200 bg-amber-50/75 px-3.5 py-2.5 text-xs text-amber-950">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 font-bold">
+                      <Lock className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                      <span className="tabular-nums">
+                        {formatMathText(
+                          `تقدّم التمارين الأساسية: ${solvedRequired} من ${REQUIRED_EXERCISES_TO_UNLOCK} تمارين مكتملة`,
+                          notation
+                        )}
+                      </span>
+                    </div>
+                    <p className="text-amber-900">
+                      {formatMathText(
+                        `أكمل الإجابة عن التمارين الـ ${REQUIRED_EXERCISES_TO_UNLOCK} الأساسية (3 متدرجة + 3 تراكمية + 3 تكاملية) وعرض خطوات حلّها لفتح «المحطة التالية».`,
+                        notation
+                      )}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {isMasteryRequirementMet && (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs font-bold text-emerald-900">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
+                  <span>
+                    {formatMathText(
+                      `أحسنت! أتممت جميع التمارين الأساسية المطلوبة (${solvedRequired} من ${REQUIRED_EXERCISES_TO_UNLOCK}) وأصبحت «المحطة التالية» متاحة الآن.`,
+                      notation
+                    )}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  disabled={stationIdx === 0}
+                  onClick={() => {
+                    if (lesson.id === 1 && activeStationKey === 'mastery') {
+                      if (masteryTab === 'exercises') {
+                        setMasteryTab('major');
+                        return;
+                      }
+                      if (masteryTab === 'major') {
+                        setMasteryTab('concepts');
+                        return;
+                      }
+                    }
+                    updateLessonStep('stations', Math.max(0, stationIdx - 1));
+                  }}
+                  className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+                    stationIdx === 0
+                      ? 'cursor-not-allowed text-slate-300'
+                      : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer'
+                  }`}
+                >
+                  <ArrowRight className="h-4 w-4" />
+                  <span>السابق</span>
+                </button>
+
+                {stationIdx < maxStationIdx ? (
+                  <button
+                    type="button"
+                    disabled={isNextStationLocked}
+                    onClick={() => {
+                      if (isNextStationLocked) return;
+                      if (lesson.id === 1 && activeStationKey === 'mastery') {
+                        if (masteryTab === 'concepts') {
+                          setMasteryTab('major');
+                          return;
+                        }
+                        if (masteryTab === 'major') {
+                          setMasteryTab('exercises');
+                          return;
+                        }
+                      }
+                      const nextIdx = Math.min(maxStationIdx, stationIdx + 1);
+                      setMaxUnlockedStationIdx((prev) => Math.max(prev, nextIdx));
+                      updateLessonStep('stations', nextIdx);
+                    }}
+                    className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-6 py-2 text-sm font-bold transition-colors ${
+                      isNextStationLocked
+                        ? 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                        : 'bg-blue-700 text-white hover:bg-blue-800 cursor-pointer'
+                    }`}
+                  >
+                    {isNextStationLocked && <Lock className="h-4 w-4 shrink-0" />}
+                    <span>المحطة التالية</span>
+                    {!isNextStationLocked && <ArrowLeft className="h-4 w-4" />}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onCompleteLesson(lesson.id)}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-6 py-2 text-sm font-bold text-white hover:bg-emerald-800 transition-colors cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>إنهاء الدرس وحفظ المرسّخ</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
       </section>
     </main>
   );

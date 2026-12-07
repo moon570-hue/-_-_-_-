@@ -72,6 +72,9 @@ export interface Lesson1MajorExample {
   topicBadge: string;
   title: string;
   scenario: string;
+  situationText?: string;
+  howApplied?: string;
+  whyNeeded?: string;
   numericalCue: string;
   category?: 'الحياة اليومية' | 'الأعمال والتجارة' | 'التكنولوجيا';
   visual: ExampleVisualSpec;
@@ -550,9 +553,14 @@ export const LESSON_1_MAJOR_EXAMPLES: Record<string, Lesson1MajorExample[]> = {
   مدني: [
     {
       topicBadge: 'قراءة الأعداد وكتابتها',
-      title: 'تسجيل كميات المواد في سجل الموقع',
+      title: 'تسجيل كميات الطوب والمواد في مستودع موقع البناء',
       scenario:
-        'عند استلام «ألفين وخمس» قطع طوب في المستودع، نكتب 0 في المئات و0 في العشرات حتى يبقى الرقم 2 في الألوف و5 في الآحاد.',
+        'مهندس في موقع بناء يسجل كمية الطوب الموجودة في المستودع. عدد قطع الطوب 2,005 (ألفان وخمسة).',
+      situationText:
+        'مهندس في موقع بناء يسجل كمية الطوب الموجودة في المستودع. عدد قطع الطوب 2,005 (ألفان وخمسة).',
+      howApplied:
+        'نقرأ العدد ونكتبه بالكلمات والأرقام مع حفظ خانة المئات والعشرات بالصفر (0) حتى يستطيع المهندس توثيق الكمية والتواصل بشأنها بدقة.',
+      whyNeeded: 'حتى لا يحدث خطأ في تسجيل الكميات أو طلب المواد.',
       numericalCue: '«ألفان وخمسة» ← 2,005',
       visual: {
         kind: 'reading-groups',

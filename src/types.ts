@@ -124,6 +124,31 @@ export interface ExerciseItem {
   keypadHints?: string[];
 }
 
+export type ExerciseCategory = 'graduated' | 'cumulative' | 'integrative';
+
+export type ExerciseDifficulty = 'easy' | 'medium';
+
+export interface SmartExerciseItem {
+  id: string;
+  category: ExerciseCategory;
+  difficulty: ExerciseDifficulty;
+  topicTitle: string;
+  conceptKey: string;
+  prompt: string;
+  acceptableAnswers: string[];
+  displayAnswer: string;
+  inputHint?: string;
+  initialHint: string;
+  firstStepHint: string;
+  ruleUsed: string;
+  steps: string[];
+  whyCorrect: string;
+  mistakeClue: string;
+  specificMistakes?: { wrongValues: string[]; clue: string }[];
+  isCore?: boolean;
+  isSimilarVariant?: boolean;
+}
+
 export interface ApplicationItem {
   title: string;
   context: string;
@@ -172,6 +197,8 @@ export interface LessonData {
   dryRecallPrompt: string;
   dryRecallOptions: string[];
   dryRecallCorrectIndex: number;
+  dryRecallSteps?: string[];
+  dryRecallWhyCorrect?: string;
   symbolGlossary: SymbolEntry[];
   scientistProblem: string;
   twoLineSolution: string;
