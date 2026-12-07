@@ -2,10 +2,11 @@ import type {
   ExerciseCategory,
   ExerciseDifficulty,
   ExerciseStageId,
+  IllustrativeConceptExample,
   LessonData,
   SmartExerciseItem,
 } from '../types';
-import { toArabicDigits } from '../utils/notation';
+import { isMathAnswerCorrect, toArabicDigits, toEnglishDigits } from '../utils/notation';
 
 export const MAX_EXERCISES_PER_CATEGORY = 10;
 export const MAX_EXTRA_EXERCISES_PER_CATEGORY = 10;
@@ -1199,173 +1200,407 @@ export function isExerciseSafeForLesson(lessonId: number, raw: unknown): raw is 
  * Generates a mathematically verified fresh practice exercise of the same level and concept
  * so "تمرين مشابه للتدريب" works instantaneously and reliably even offline.
  */
-export function generateParametricSimilarExercise(
+export interface AdaptiveSimilarContext {
+  attemptOutcome: 'idle' | 'correct' | 'wrong';
+  studentAnswer?: string;
+}
+
+export interface MistakeDiagnosis {
+  causeTag: string;
+  explanation: string;
+  errorType:
+    | 'zero-placeholder'
+    | 'place-value-confusion'
+    | 'rounding-neighbor'
+    | 'comparison-trap'
+    | 'tens-bundles'
+    | 'general';
+}
+
+export function diagnoseStudentMistake(
+  source: SmartExerciseItem,
+  studentAnswerRaw?: string
+): MistakeDiagnosis {
+  const cleanedStudent = normalizeAnswerForLookup(studentAnswerRaw ?? '').replace(
+    /[,\u060C\u066C\s]+/g,
+    ''
+  );
+  const expectedClean = normalizeAnswerForLookup(source.displayAnswer).replace(
+    /[,\u060C\u066C\s]+/g,
+    ''
+  );
+
+  let specificClue: string | undefined;
+  if (cleanedStudent && source.specificMistakes) {
+    for (const m of source.specificMistakes) {
+      if (
+        m.wrongValues.some(
+          (w) =>
+            normalizeAnswerForLookup(w).replace(/[,\u060C\u066C\s]+/g, '') === cleanedStudent
+        )
+      ) {
+        specificClue = m.clue;
+        break;
+      }
+    }
+  }
+
+  const key = source.conceptKey;
+  if (
+    key.includes('zero') ||
+    key.includes('placeholder') ||
+    (expectedClean.includes('0') &&
+      cleanedStudent &&
+      cleanedStudent === expectedClean.replace(/0/g, ''))
+  ) {
+    return {
+      causeTag: 'حفظ الخانة الخالية بالصفر (0)',
+      explanation:
+        specificClue ??
+        source.mistakeClue ??
+        'قد يكون الخطأ ناتجاً عن نسيان وضع الصفر لحفظ المنزلة الخالية داخل العدد.',
+      errorType: 'zero-placeholder',
+    };
+  }
+
+  if (key.includes('place-value') || key.includes('write-and-place') || key.includes('serial-place')) {
+    return {
+      causeTag: 'تمييز القيمة المكانية ومنزلة الرقم',
+      explanation:
+        specificClue ??
+        source.mistakeClue ??
+        'الخطأ الشائع هو كتابة شكل الرقم مجرداً أو خلط منزلته بين العشرات والمئات والألوف.',
+      errorType: 'place-value-confusion',
+    };
+  }
+
+  if (key.includes('round')) {
+    return {
+      causeTag: 'تحديد الخانة الفاصلة في التقريب',
+      explanation:
+        specificClue ??
+        source.mistakeClue ??
+        'غالباً ما ينتج الخطأ عن فحص خانة غير صحيحة أو عدم تطبيق قاعدة الرقم 5 فأكثر.',
+      errorType: 'rounding-neighbor',
+    };
+  }
+
+  if (key.includes('compare') || key.includes('order')) {
+    return {
+      causeTag: 'المقارنة من اليسار وعدّ الخانات أولاً',
+      explanation:
+        specificClue ??
+        source.mistakeClue ??
+        'قد يكون السبب النظر لرقم مفرد كبير مثل 9 بدل البدء بعدّ الخانات والمقارنة من اليسار.',
+      errorType: 'comparison-trap',
+    };
+  }
+
+  if (key.includes('tens-bundle')) {
+    return {
+      causeTag: 'التمييز بين حزم العشرات والوحدات',
+      explanation:
+        specificClue ??
+        source.mistakeClue ??
+        'قد يختلط عدد حزم العشرات مع الوحدات المفردة عند نسيان الصفر في الآحاد.',
+      errorType: 'tens-bundles',
+    };
+  }
+
+  return {
+    causeTag: 'تثبيت المفهوم الأساسي للدرس',
+    explanation: specificClue ?? source.mistakeClue,
+    errorType: 'general',
+  };
+}
+
+/**
+ * Generates an adaptive, syllabus-safe similar question for the same skill/concept,
+ * changing wording, context, and representation (never just swapping numbers in the same template).
+ */
+export function generateAdaptiveSimilarExercise(
   lesson: LessonData,
   source: SmartExerciseItem,
-  avoidPrompts: Set<string>
+  avoidPrompts: Set<string>,
+  context: AdaptiveSimilarContext = { attemptOutcome: 'idle' }
 ): SmartExerciseItem {
+  const uid = `sim-${lesson.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const outcome = context.attemptOutcome;
+  const diagnosis =
+    outcome === 'wrong' ? diagnoseStudentMistake(source, context.studentAnswer) : null;
+
+  const adaptiveNote =
+    outcome === 'wrong' && diagnosis
+      ? `موجّه لمعالجة: ${diagnosis.causeTag}`
+      : outcome === 'correct'
+        ? 'تحدٍّ أعلى في المهارة نفسها'
+        : 'سؤال مشابه بصياغة وسياق مختلفين';
+
   if (lesson.id !== 1) {
     const pool = getFallbackPoolForLesson(lesson, source.category);
     const other = pool.find((x) => !avoidPrompts.has(x.prompt.trim())) ?? source;
     return {
       ...other,
-      id: `sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: uid,
+      difficulty: outcome === 'correct' ? 'medium' : source.difficulty,
       isSimilarVariant: true,
       isCore: false,
+      adaptiveNote,
     };
   }
 
   const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
-  const uid = `sim-${lesson.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const key = source.conceptKey;
 
-  for (let attempt = 0; attempt < 15; attempt++) {
+  const finalizeCandidate = (raw: SmartExerciseItem): SmartExerciseItem => {
+    const cleaned: SmartExerciseItem = {
+      ...raw,
+      id: uid,
+      category: source.category,
+      topicTitle: raw.topicTitle || source.topicTitle,
+      conceptKey: raw.conceptKey || source.conceptKey,
+      difficulty: outcome === 'correct' ? 'medium' : outcome === 'wrong' ? 'easy' : source.difficulty,
+      options: undefined,
+      howApplied: raw.howApplied ?? raw.ruleUsed,
+      whyNeeded: raw.whyNeeded ?? raw.whyCorrect,
+      isCore: false,
+      isSimilarVariant: true,
+      adaptiveNote,
+    };
+    return {
+      ...cleaned,
+      options: buildSafeOptionsForExercise(cleaned),
+    };
+  };
+
+  for (let attempt = 0; attempt < 24; attempt++) {
     let candidate: SmartExerciseItem | null = null;
-    const key = source.conceptKey;
+    const repMode = attempt % 3;
 
     if (key === 'quantity-zero') {
-      const containers = ['سلة فواكه', 'درج مكتبي', 'رف مختبر', 'حقيبة أدوات', 'صندوق رسائل'];
-      const container = pick(containers);
-      candidate = {
-        ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `${container} فرغ تماماً ولم يبقَ فيه أي عنصر، ما العدد الذي يعبّر عن الكمية بداخله؟`,
-        acceptableAnswers: ['0'],
-        displayAnswer: '0',
-      };
+      if (outcome === 'correct') {
+        // Higher challenge: distinguish 0 in an empty tens/hundreds place or compare empty counter vs non-empty
+        const th = pick([2, 3, 4, 5, 7, 8]);
+        const one = pick([1, 2, 4, 6, 7, 9]);
+        const num = th * 1000 + one;
+        candidate = {
+          ...source,
+          topicTitle: 'دور الصفر في حفظ الخانة الفارغة',
+          prompt: `في لوحة عدّاد زوار المكتبة، سُجّلت القراءة: «${th === 2 ? 'ألفان' : `${th} آلاف`} و${one === 1 ? 'واحد' : `${one}`}». ما الرقم الذي يجب وضعه في كلٍّ من خانتي المئات والعشرات لحفظ مكانهما؟`,
+          acceptableAnswers: ['0'],
+          displayAnswer: '0',
+          initialHint: 'العدد يُكتب بالأرقام بصيغة أربع خانات، ولكن لم تُذكر مئات ولا عشرات.',
+          firstStepHint: `عند كتابة ${fmtNum(num)} بالأرقام، نملأ الخانتين غير المنطوقتين برمز الفراغ التام.`,
+          ruleUsed: 'الصفر (0) لا يصف الفراغ الكامل فحسب، بل يحفظ أي منزلة خالية وسط العدد كي لا تنهار قيمته.',
+          steps: [
+            `العدد المطلوب بالأرقام هو ${fmtNum(num)}.`,
+            'منزلة المئات خالية ومنزلة العشرات خالية، فنضع في كل منهما الرمز 0.',
+            'إذن الرقم الحافظ للخانتين الفارغتين هو 0.',
+          ],
+          whyCorrect: `لأن غياب المئات والعشرات في ${fmtNum(num)} يُسجّل بالصفر (0) ليبقى ${th} في الألوف.`,
+          mistakeClue: 'تذكّر أن الخانة غير المنطوقة داخل العدد لا تُترك فارغة بل يُوضع فيها 0.',
+        };
+      } else if (outcome === 'wrong' || repMode === 0) {
+        const screens = [
+          'لوحة إشعارات البريد الإلكتروني بعد قراءة جميع الرسائل وبقاء البريد الوارد خالياً',
+          'عدّاد مواقف السيارات في طابقٍ مغلق لا توجد فيه أي مركبة حالياً',
+          'مؤشر رصيد النقاط لحسابٍ جديد لم يجمع أي نقطة بعد',
+        ];
+        const scene = pick(screens);
+        candidate = {
+          ...source,
+          prompt: `تظهر على الشاشة قراءة تمثّل: ${scene}. ما العدد الصحيح الذي يجب أن يعرضه العدّاد؟`,
+          acceptableAnswers: ['0'],
+          displayAnswer: '0',
+          initialHint: 'لا توجد أي وحدة أو عنصر لعدّه؛ ما الرمز الرياضي الذي يعبر عن العدم؟',
+          firstStepHint: 'عندما لا يبدأ العد بـ 1 لأن المكان خالٍ تماماً، نستخدم رمزاً واحداً يسبق 1.',
+          ruleUsed: 'الصفر (0) يعبّر عن انعدام الكمية تماماً في العدّادات والواقع.',
+          steps: [
+            'نتحقق من وجود أي عنصر أو رسالة أو مركبة في المشهد فلا نجد شيئاً.',
+            'الرمز الرياضي المخصص لغياب الكمية هو 0.',
+          ],
+          whyCorrect: 'لأن الصفر يصف غياب العناصر تماماً ويميزه عن وجود عنصر واحد (1).',
+          mistakeClue: 'انتبه: العدد 1 يعني وجود عنصر واحد، بينما الحالة هنا خالية تماماً (0).',
+        };
+      } else {
+        const contexts = [
+          'لم تُسجّل أي شحنة مرتجعة طوال اليوم في سجلّ المستودع',
+          'أنهى الطالب حلّ جميع المهام ولم يتبقَّ أي تمرين غير محلول في القائمة',
+        ];
+        candidate = {
+          ...source,
+          prompt: `في تقرير نهاية اليوم: «${pick(contexts)}». اكتب العدد الذي يُسجّل أمام بند العناصر المتبقية.`,
+          acceptableAnswers: ['0'],
+          displayAnswer: '0',
+          initialHint: 'اسأل نفسك: كم عنصراً تبقى؟ لا شيء مطلقاً.',
+          firstStepHint: 'التعبير الرقمي عن «لا شيء» أو «لم يتبقَّ أي عنصر» هو 0.',
+          steps: [
+            'عدم بقاء أي عنصر يعني كمية معدومة.',
+            'يُسجّل في التقرير العدد 0.',
+          ],
+          whyCorrect: 'لأن التقارير الرقمية تعتمد الصفر (0) لإثبات خلوّ البند بدقة.',
+          mistakeClue: 'الرمز الدال على عدم بقاء أي عنصر هو 0 وليس 1.',
+        };
+      }
     } else if (key === 'quantity-tens-bundle') {
-      const tens = pick([2, 3, 5, 6, 7, 8, 9]);
+      const tens = outcome === 'correct' ? pick([7, 8, 9]) : pick([3, 5, 6, 8]);
       const val = tens * 10;
-      candidate = {
-        ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `لديك ${tens} حزم عشرات كاملة ولا توجد أي وحدات مفردة بجانبها، ما العدد الذي يمثّل هذه الكمية؟`,
-        acceptableAnswers: [String(val)],
-        displayAnswer: String(val),
-        firstStepHint: `ضع ${tens} في خانة العشرات، وبما أنه لا توجد وحدات مفردة فضع 0 في خانة الآحاد.`,
-        ruleUsed: `كل حزمة عشرة تضم 10 وحدات؛ فـ ${tens} حزم عشرات مع 0 آحاد تساوي ${val}.`,
-        steps: [
-          `عدد حزم العشرات الكاملة = ${tens}، لذا نضع ${tens} في منزلة العشرات.`,
-          'لا توجد وحدات مفردة، لذا نضع 0 في منزلة الآحاد لحفظ الخانة.',
-          `يتكوّن العدد من ${tens} في العشرات و0 في الآحاد، وهو ${val}.`,
-        ],
-        whyCorrect: `لأن ${tens} حزم من فئة العشرة دون وحدات مفردة تُكتب ${val}.`,
-        specificMistakes: [
-          { wrongValues: [String(tens)], clue: `العدد ${tens} يصف وحدات مفردة فقط، بينما لديك ${tens} حزم عشرات (${val}).` },
-        ],
-      };
+      if (outcome === 'correct') {
+        candidate = {
+          ...source,
+          topicTitle: 'تجميع العشرات وحفظ الآحاد',
+          prompt: `في مكتبة مدرسية، رُصّت الكتب في ${tens} رزم متساوية تحوي كل رزمة 10 كتب بالضبط، دون بقاء أي كتاب مفرد خارج الرزم. ما العدد الكلي للكتب؟`,
+          acceptableAnswers: [String(val)],
+          displayAnswer: String(val),
+          initialHint: 'عدد الرزم يحدّد خانة العشرات، وعدم بقاء كتب مفردة يحدّد خانة الآحاد.',
+          firstStepHint: `ضع ${tens} في منزلة العشرات واحفظ منزلة الآحاد الخالية بالصفر.`,
+          ruleUsed: `تمثل كل رزمة من 10 وحدةً في منزلة العشرات؛ ومع خلوّ الآحاد نضع 0 في الآحاد: ${val}.`,
+          steps: [
+            `عدد رزم العشرات الكاملة = ${tens} (منزلة العشرات).`,
+            'الكتب المفردة = لا يوجد (منزلة الآحاد = 0).',
+            `بوضع 0 في الآحاد لحفظ المنزلة يصبح العدد ${val}.`,
+          ],
+          whyCorrect: `لأن ${tens} رزم من فئة العشرة دون آحاد مفردة تُكتب ${val} وليس ${tens}.`,
+          specificMistakes: [
+            { wrongValues: [String(tens)], clue: `${tens} هو عدد الرزم فقط (أي ${tens} آحاد)، بينما كل رزمة تحوي عشرة كتب (${val}).` },
+          ],
+        };
+      } else if (repMode === 0) {
+        candidate = {
+          ...source,
+          prompt: `جهّز المخبز ${tens} أطباق، في كل طبق 10 قطع بسكويت كاملة ولا توجد قطع مفردة إضافية. كم قطعة بسكويت في الأطباق كلها؟`,
+          acceptableAnswers: [String(val)],
+          displayAnswer: String(val),
+          initialHint: 'كل طبق يمثّل عشرة كاملة؛ ضع عدد الأطباق في منزلة العشرات.',
+          firstStepHint: `لديك ${tens} عشرات و0 آحاد.`,
+          ruleUsed: `حزم العشرات تُكتب في المنزلة الثانية من اليمين، ونضع 0 في الآحاد الفارغة: ${val}.`,
+          steps: [
+            `عدد العشرات = ${tens}.`,
+            'عدد القطع المفردة في الآحاد = 0.',
+            `العدد المكوّن من ${tens} عشرات و0 آحاد هو ${val}.`,
+          ],
+          whyCorrect: `لأن ${tens} عشرات بدون آحاد مفردة تساوي ${val}.`,
+          specificMistakes: [
+            { wrongValues: [String(tens)], clue: `نسيتَ الصفر في خانة الآحاد! ${tens} أطباق عشرات تعادل ${val} قطعة.` },
+          ],
+        };
+      } else {
+        candidate = {
+          ...source,
+          prompt: `عدد يتكوّن من ${tens} عشرات فقط دون أي آحاد. كيف يُكتب هذا العدد بالأرقام؟`,
+          acceptableAnswers: [String(val)],
+          displayAnswer: String(val),
+          initialHint: 'العدد مكوّن من خانتين: عشرات وآحاد.',
+          firstStepHint: `اكتب ${tens} يساراً (العشرات) وضع 0 يميناً لحفظ الآحاد الخالية.`,
+          ruleUsed: `كتابة ${tens} عشرات مع 0 آحاد تعطي ${val}.`,
+          steps: [
+            `منزلة العشرات = ${tens}.`,
+            'منزلة الآحاد خالية فتُحفظ بالصفر (0).',
+            `يُكتب العدد بالأرقام: ${val}.`,
+          ],
+          whyCorrect: `لأن الصفر في الآحاد يحفظ وزن الرقم ${tens} في العشرات فتكون القيمة ${val}.`,
+          specificMistakes: [
+            { wrongValues: [String(tens)], clue: `${tens} بدون صفر تعني آحاداً فقط، والمطلوب ${tens} عشرات (${val}).` },
+          ],
+        };
+      }
     } else if (key === 'place-value-hundreds' || key === 'cum-write-and-place') {
-      const th = pick([2, 3, 4, 6, 7, 8, 9]);
-      const hun = pick([2, 3, 4, 5, 6, 8, 9]);
-      const ten = pick([1, 3, 4, 5, 7, 8]);
+      const tth = pick([1, 2, 4, 6, 7]);
+      const th = pick([2, 3, 4, 5, 7, 8, 9]);
+      const hun = pick([2, 3, 4, 6, 8, 9]);
+      const ten = outcome === 'correct' ? 0 : pick([1, 3, 5, 7, 8]);
       const one = pick([1, 2, 4, 6, 7, 9]);
-      const num = th * 1000 + hun * 100 + ten * 10 + one;
+      const num = outcome === 'correct'
+        ? tth * 10000 + th * 1000 + hun * 100 + ten * 10 + one
+        : th * 1000 + hun * 100 + ten * 10 + one;
       const ans = hun * 100;
-      candidate = {
-        ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `أوجد القيمة المكانية للرقم ${hun} في العدد ${fmtNum(num)}.`,
-        acceptableAnswers: [String(ans)],
-        displayAnswer: String(ans),
-        firstStepHint: `من اليمين: الآحاد (${one})، ثم العشرات (${ten})، والرقم ${hun} يقع في الخانة الثالثة (المئات).`,
-        steps: [
-          `نحدد موقع الرقم ${hun} في العدد ${fmtNum(num)} من اليمين: آحاد، عشرات، مئات.`,
-          `الرقم ${hun} يقع في منزلة المئات، لذلك قيمته المكانية ${ans}.`,
-        ],
-        whyCorrect: `لأن الرقم ${hun} في الخانة الثالثة من اليمين (المئات)، فتصبح قيمته ${ans}.`,
-        specificMistakes: [
-          { wrongValues: [String(hun)], clue: `كتبتَ الرقم ${hun} مجرداً؛ لكنه في خانة المئات فتساوي قيمته ${ans}.` },
-          { wrongValues: [String(hun * 10)], clue: `${hun * 10} تخص العشرات، والرقم ${hun} هنا في المئات.` },
-        ],
-      };
+
+      if (outcome === 'correct') {
+        candidate = {
+          ...source,
+          topicTitle: 'القيمة المكانية في الأعداد الكبيرة',
+          prompt: `على عدّاد مركبة ظهر الرقم ${fmtNum(num)}. إذا أردنا فصل قيمة الرقم ${hun} وحده حسب منزلته داخل هذا العدد، فكم تساوي قيمته المكانية؟`,
+          acceptableAnswers: [String(ans)],
+          displayAnswer: String(ans),
+          initialHint: 'ابدأ العدّ من الخانة اليمنى (الآحاد) رغم وجود الصفر في العشرات.',
+          firstStepHint: `من اليمين: ${one} آحاد، ${ten} عشرات، فالخانة الثالثة هي المئات وفيها الرقم ${hun}.`,
+          ruleUsed: 'الصفر في خانة العشرات لا يغيّر موقع خانة المئات (الخانة الثالثة من اليمين).',
+          steps: [
+            `نعدّ المنازل من اليمين في ${fmtNum(num)}: ${one} (آحاد)، ${ten} (عشرات)، ${hun} (مئات).`,
+            `الرقم ${hun} في منزلة المئات تساوي قيمته المكانية ${ans}.`,
+          ],
+          whyCorrect: `لأن وجود ${hun} في الخانة الثالثة من اليمين يعني ${ans} بغضّ النظر عن الصفر في العشرات.`,
+          specificMistakes: [
+            { wrongValues: [String(hun)], clue: `${hun} هو شكل الرقم فقط، لكن منزلته الثالثة تجعل قيمته ${ans}.` },
+            { wrongValues: [String(hun * 10)], clue: `لم يحلّ الصفر محل المئات؛ الرقم ${hun} ما زال في المئات (${ans}).` },
+          ],
+        };
+      } else if (repMode === 0) {
+        candidate = {
+          ...source,
+          prompt: `في تذكرة دخول برقم ${fmtNum(num)}، يقع الرقم ${hun} في منزلة المئات. اكتب القيمة المكانية للرقم ${hun}.`,
+          acceptableAnswers: [String(ans)],
+          displayAnswer: String(ans),
+          initialHint: 'الرقم في المئات يسبقه على يمينه خانتان (العشرات والآحاد).',
+          firstStepHint: `كل رقم في منزلة المئات يُكتب مع صفرين على يمينه بدلاً من العشرات والآحاد.`,
+          ruleUsed: 'منزلة المئات هي الخانة الثالثة من اليمين وقيمة الرقم فيها بالمئات (صفران يميناً).',
+          steps: [
+            `نحدّد الرقم ${hun} في منزلة المئات من العدد ${fmtNum(num)}.`,
+            `على يمينه خانتان (${ten} و${one}) فنستبدلهما بصفرين.`,
+            `إذن القيمة المكانية للرقم ${hun} هي ${ans}.`,
+          ],
+          whyCorrect: `لأن ${hun} في المئات تعادل ${ans} وحدة.`,
+          specificMistakes: [
+            { wrongValues: [String(hun)], clue: `تذكّر أن ${hun} وحده يخص الآحاد؛ في المئات يُكتب مع صفرين: ${ans}.` },
+          ],
+        };
+      } else {
+        candidate = {
+          ...source,
+          prompt: `سجّل موظف الكهرباء قراءة العدّاد: ${fmtNum(num)} كيلوواط. ما مقدار القيمة التي يمثّلها الرقم ${hun} وحده في هذا العدد؟`,
+          acceptableAnswers: [String(ans)],
+          displayAnswer: String(ans),
+          initialHint: 'تحقّق من عدد الخانات الواقعة على يمين الرقم المطلوب.',
+          firstStepHint: `من اليمين لدينا الآحاد (${one}) ثم العشرات (${ten}) ثم الرقم ${hun}.`,
+          ruleUsed: 'وزن الرقم يتحدد بموضعه: الخانة الثالثة من اليمين هي المئات.',
+          steps: [
+            `في ${fmtNum(num)} يشغل الرقم ${hun} الخانة الثالثة من اليمين (المئات).`,
+            `قيمة ${hun} في المئات هي ${ans}.`,
+          ],
+          whyCorrect: `لأن موضع الرقم ${hun} في المئات يمنحه قيمة ${ans}.`,
+          specificMistakes: [
+            { wrongValues: [String(hun), String(hun * 10)], clue: `الرقم ${hun} يقع في الخانة الثالثة (المئات)، لذا قيمته ${ans}.` },
+          ],
+        };
+      }
     } else if (key === 'place-value-thousands' || key === 'int-serial-place') {
-      const tth = pick([2, 3, 4, 5, 6, 7, 9]);
+      const tth = pick([2, 3, 4, 6, 7, 8, 9]);
       const th = pick([1, 2, 3, 4, 5, 7, 8, 9].filter((d) => d !== tth));
-      const hun = pick([1, 2, 3, 4, 6]);
-      const ten = pick([2, 4, 5, 7, 8]);
-      const one = pick([1, 3, 6, 7, 9]);
+      const hun = pick([0, 2, 3, 5, 6]);
+      const ten = pick([1, 4, 6, 8]);
+      const one = pick([2, 3, 5, 7, 9]);
       const num = tth * 10000 + th * 1000 + hun * 100 + ten * 10 + one;
       const ans = th * 1000;
       candidate = {
         ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `ما القيمة المكانية للرقم ${th} في العدد ${fmtNum(num)}؟`,
+        prompt:
+          outcome === 'correct'
+            ? `في سجل الإنتاج السنوي بلغ العدد ${fmtNum(num)} وحدة. قارن موضع الرقم ${th} مع الرقم ${tth}، واكتب القيمة المكانية للرقم ${th} وحده.`
+            : `يحمل طرد شحن رمزاً رقمياً هو ${fmtNum(num)}. كم تساوي القيمة المكانية للرقم ${th} داخل هذا الرمز؟`,
         acceptableAnswers: numAcceptable(ans),
         displayAnswer: fmtNum(ans),
-        firstStepHint: `عدّ من اليمين: ${one} آحاد، ${ten} عشرات، ${hun} مئات، فالرقم ${th} يقع في الخانة الرابعة (آحاد الألوف).`,
+        initialHint: 'عدّ الخانات من أقصى اليمين: آحاد، عشرات، مئات، ثم آحاد الألوف.',
+        firstStepHint: `على يمين الرقم ${th} توجد 3 خانات (${hun} و${ten} و${one}).`,
+        ruleUsed: 'الخانة الرابعة من اليمين هي منزلة آحاد الألوف وقيمتها تساوي الرقم بالألوف (3 أصفار).',
         steps: [
-          `على يمين الرقم ${th} توجد ثلاث خانات (المئات والعشرات والآحاد).`,
-          `الخانة الرابعة من اليمين هي منزلة الألوف، إذن قيمته ${fmtNum(ans)}.`,
+          `نعدّ من اليمين: ${one} (آحاد)، ${ten} (عشرات)، ${hun} (مئات)، ${th} (آحاد الألوف).`,
+          `بما أن يمينه 3 خانات، نكتب 3 أصفار: ${fmtNum(ans)}.`,
         ],
-        whyCorrect: `لأن الرقم ${th} يشغل منزلة آحاد الألوف وعلى يمينه 3 خانات.`,
+        whyCorrect: `لأن الرقم ${th} يشغل المنزلة الرابعة من اليمين (آحاد الألوف).`,
         specificMistakes: [
-          { wrongValues: [String(th * 100)], clue: `${th * 100} تخص خانة المئات، والرقم ${th} هنا في الألوف.` },
+          { wrongValues: [String(th * 100)], clue: `${th * 100} للمئات، لكن ${th} هنا في الألوف (${fmtNum(ans)}).` },
+          { wrongValues: [fmtNum(th * 10000)], clue: `${fmtNum(th * 10000)} لعشرات الألوف (حيث يقع الرقم ${tth})، وليس ${th}.` },
         ],
-      };
-    } else if (key === 'compare-different-digits') {
-      const fourDigit = pick([1000, 1005, 1020, 1100]);
-      const threeDigit = pick([998, 995, 989, 999]);
-      candidate = {
-        ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `قارن بين العددين: ${fmtNum(fourDigit)} و ${threeDigit}، ثم اكتب العدد الأكبر.`,
-        acceptableAnswers: numAcceptable(fourDigit),
-        displayAnswer: fmtNum(fourDigit),
-        firstStepHint: `العدد ${fmtNum(fourDigit)} من 4 خانات، بينما ${threeDigit} من 3 خانات فقط.`,
-        steps: [
-          `نعدّ خانات ${fmtNum(fourDigit)}: 4 خانات (يصل إلى الألوف).`,
-          `نعدّ خانات ${threeDigit}: 3 خانات فقط (حتى المئات).`,
-          `العدد الأكثر خانات هو الأكبر: ${fmtNum(fourDigit)}.`,
-        ],
-        whyCorrect: `لأن ${fmtNum(fourDigit)} يحتوي على 4 خانات مقابل 3 خانات في ${threeDigit}.`,
-      };
-    } else if (key === 'compare-same-digits' || key === 'int-sensor-compare' || key === 'int-storage-order') {
-      const th = pick([2, 3, 5, 6, 7, 8]);
-      const highH = pick([5, 6, 7, 8, 9]);
-      const lowH = pick([0, 1, 2, 3]);
-      const a = th * 1000 + lowH * 100 + 95;
-      const b = th * 1000 + highH * 100 + 9;
-      const c = th * 1000 + lowH * 100 + 59;
-      candidate = {
-        ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `حدّد العدد الأكبر من بين الأعداد التالية: ${fmtNum(a)} و ${fmtNum(b)} و ${fmtNum(c)}.`,
-        acceptableAnswers: numAcceptable(b),
-        displayAnswer: fmtNum(b),
-        firstStepHint: `كلها تبدأ بالرقم ${th} في الألوف؛ قارن منزلة المئات (${lowH} مقابل ${highH}).`,
-        steps: [
-          `منزلة الألوف متساوية (${th}) في الأعداد الثلاثة.`,
-          `في منزلة المئات، الرقم ${highH} في ${fmtNum(b)} أكبر من ${lowH} في العددين الآخرين.`,
-          `إذن العدد الأكبر هو ${fmtNum(b)}.`,
-        ],
-        whyCorrect: `لأن المئات في ${fmtNum(b)} هي ${highH} وهي الأعلى بعد تساوي خانة الألوف.`,
-      };
-    } else if (key === 'round-nearest-10' || key === 'cum-read-and-round10') {
-      const hun = pick([1, 2, 3, 4, 5, 6, 7, 8]);
-      const ten = pick([1, 2, 3, 4, 5, 6, 7, 8]);
-      const one = pick([1, 2, 3, 4, 6, 7, 8, 9]);
-      const num = hun * 100 + ten * 10 + one;
-      const rounded = one >= 5 ? hun * 100 + (ten + 1) * 10 : hun * 100 + ten * 10;
-      candidate = {
-        ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `قرّب العدد ${fmtNum(num)} لأقرب عشرة.`,
-        acceptableAnswers: [String(rounded)],
-        displayAnswer: String(rounded),
-        firstStepHint: `منزلة العشرات هي ${ten}، والرقم الذي يسبقها في الآحاد هو ${one} (${one >= 5 ? '5 فأكثر' : 'أقل من 5'}).`,
-        steps: [
-          `نحدد منزلة العشرات (${ten}) ونفحص خانة الآحاد المجاورة (${one}).`,
-          one >= 5
-            ? `بما أن ${one} يساوي 5 أو أكثر، نرفع العشرات بمقدار 1 ونضع صفراً في الآحاد: ${rounded}.`
-            : `بما أن ${one} أقل من 5، تبقى العشرات كما هي ونضع صفراً في الآحاد: ${rounded}.`,
-        ],
-        whyCorrect: `لأن رقم الآحاد ${one} يجعل ${num} أقرب على خط الأعداد إلى ${rounded}.`,
       };
     } else if (
       key === 'round-nearest-100' ||
@@ -1373,249 +1608,1024 @@ export function generateParametricSimilarExercise(
       key === 'int-budget-round' ||
       key === 'cum-compose-and-round100'
     ) {
-      const th = pick([1, 2, 3, 4, 5, 6, 7, 8]);
-      const hun = pick([1, 2, 3, 4, 5, 6, 7, 8]);
-      const ten = pick([1, 2, 3, 4, 6, 7, 8, 9]);
-      const one = pick([2, 3, 4, 7, 8]);
+      if (outcome === 'correct') {
+        // Higher challenge: rounding across 9 -> 10 boundary or 5 in tens digit
+        const th = pick([2, 3, 4, 5, 6, 7, 8]);
+        const ten = pick([5, 6, 7, 8]);
+        const one = pick([1, 2, 3, 4]);
+        const num = th * 1000 + 900 + ten * 10 + one;
+        const rounded = (th + 1) * 1000;
+        candidate = {
+          ...source,
+          topicTitle: 'التقريب لأقرب مئة مع الارتقاء للألف',
+          prompt: `بلغ وزن شحنة ${fmtNum(num)} كيلوجرام. عند تقريب الوزن لأقرب مئة، ماذا يصبح العدد بعد رفع خانة المئات التي تحتوي على الرقم 9؟`,
+          acceptableAnswers: numAcceptable(rounded),
+          displayAnswer: fmtNum(rounded),
+          initialHint: 'افحص رقم العشرات أولاً، وتذكّر أن المئة التالية بعد 9 مئات تكمل ألفاً جديدة.',
+          firstStepHint: `في ${fmtNum(num)} رقم العشرات ${ten} (≥ 5)، فترتفع ${fmtNum(th * 1000 + 900)} إلى مضاعف المئة التالي.`,
+          ruleUsed: 'عند تقريب رقم 9 في المئات للأعلى، يتحول إلى 0 وترتفع خانة الألوف بمقدار 1.',
+          steps: [
+            `العشرات في ${fmtNum(num)} هي ${ten} (5 فأكثر) فتوجب الرفع لأعلى.`,
+            `المئة التالية مباشرة بعد ${fmtNum(th * 1000 + 900)} هي ${fmtNum(rounded)}.`,
+          ],
+          whyCorrect: `لأن ${fmtNum(num)} أقرب على خط الأعداد إلى ${fmtNum(rounded)} منه إلى ${fmtNum(th * 1000 + 900)}.`,
+          specificMistakes: [
+            { wrongValues: numAcceptable(th * 1000 + 900), clue: `العشرات ${ten} (≥ 5)، لذا لا تثبت عند ${fmtNum(th * 1000 + 900)} بل ترتفع للألف التالية.` },
+          ],
+        };
+      } else if (repMode === 0) {
+        const hun = pick([3, 4, 5, 6, 7, 8]);
+        const roundUp = outcome === 'wrong' ? false : Math.random() > 0.5;
+        const ten = roundUp ? pick([5, 6, 7, 8]) : pick([1, 2, 3, 4]);
+        const one = pick([7, 8, 9]); // Deliberately high ones digit to train ignoring ones when rounding to 100!
+        const num = hun * 100 + ten * 10 + one;
+        const rounded = roundUp ? (hun + 1) * 100 : hun * 100;
+        candidate = {
+          ...source,
+          prompt: `تحتاج لحفظ مسافة ${num} متراً في جدول تقريبي لأقرب مئة متر. انتبه لخانة العشرات واكتب القيمة المقربة.`,
+          acceptableAnswers: [String(rounded)],
+          displayAnswer: String(rounded),
+          initialHint: `عند التقريب لأقرب مئة، تجاهل الآحاد (${one}) وانظر فقط إلى العشرات (${ten}).`,
+          firstStepHint: `منزلة المئات هي ${hun}، والخانة المجاورة لها يميناً (العشرات) هي ${ten}.`,
+          ruleUsed: `في التقريب لأقرب مئة نعتمد على العشرات وحدها: إذا كانت ${roundUp ? '5 فأكثر نرفع المئات' : 'أقل من 5 تبقى المئات كما هي'}.`,
+          steps: [
+            `منزلة المئات في ${num} هي ${hun}، ومنزلة العشرات التي تليها هي ${ten}.`,
+            roundUp
+              ? `لأن العشرات ${ten} (≥ 5)، نرفع المئات إلى ${hun + 1} ونضع صفرين: ${rounded}.`
+              : `لأن العشرات ${ten} (< 5)، تبقى المئات ${hun} ونضع صفرين (رغم أن الآحاد ${one}): ${rounded}.`,
+          ],
+          whyCorrect: `لأن ${num} أقرب إلى ${rounded} منه إلى ${roundUp ? hun * 100 : (hun + 1) * 100}.`,
+          specificMistakes: [
+            { wrongValues: [String(hun * 100 + (ten + 1) * 10)], clue: 'هذا تقريب لأقرب عشرة، والمطلوب هنا التقريب لأقرب مئة!' },
+          ],
+        };
+      } else {
+        const th = pick([1, 2, 4, 5, 6]);
+        const hun = pick([2, 3, 4, 6, 7]);
+        const ten = pick([1, 2, 3, 4, 5, 6, 7]);
+        const one = pick([2, 4, 6, 8]);
+        const num = th * 1000 + hun * 100 + ten * 10 + one;
+        const rounded = ten >= 5 ? th * 1000 + (hun + 1) * 100 : th * 1000 + hun * 100;
+        candidate = {
+          ...source,
+          prompt: `في قاعة محاضرات سُجّل حضور ${fmtNum(num)} زائراً خلال الأسبوع. قدّر هذا العدد لأقرب مئة زائر.`,
+          acceptableAnswers: numAcceptable(rounded),
+          displayAnswer: fmtNum(rounded),
+          initialHint: 'حدد منزلة المئات، ثم افحص منزلة العشرات التي على يمينها مباشرة.',
+          firstStepHint: `في ${fmtNum(num)} المئات هي ${hun} والعشرات هي ${ten}.`,
+          ruleUsed: 'التقريب لأقرب مئة ينظر لخانة العشرات: 5 فأكثر ترفع المئات بمقدار 1.',
+          steps: [
+            `العدد هو ${fmtNum(num)}، وخانة المئات فيه ${hun}، وخانة العشرات ${ten}.`,
+            ten >= 5
+              ? `العشرات ${ten} ≥ 5، فترتفع المئات إلى ${hun + 1}: ${fmtNum(rounded)}.`
+              : `العشرات ${ten} < 5، فتثبت المئات عند ${hun}: ${fmtNum(rounded)}.`,
+          ],
+          whyCorrect: `لأن خانة العشرات ${ten} تجعل ${fmtNum(num)} أقرب إلى ${fmtNum(rounded)}.`,
+          specificMistakes: undefined,
+        };
+      }
+    } else if (
+      key === 'compare-same-digits' ||
+      key === 'compare-different-digits' ||
+      key === 'int-sensor-compare' ||
+      key === 'int-storage-order'
+    ) {
+      if (outcome === 'correct') {
+        const tth = pick([2, 3, 4, 5]);
+        const th = pick([1, 2, 3]);
+        const highH = pick([6, 7, 8, 9]);
+        const lowH = pick([0, 1, 2]);
+        const a = tth * 10000 + th * 1000 + lowH * 100 + 98;
+        const b = tth * 10000 + th * 1000 + highH * 100 + 12;
+        const c = tth * 10000 + th * 1000 + lowH * 100 + 89;
+        candidate = {
+          ...source,
+          topicTitle: 'المقارنة الدقيقة في الأعداد من 5 خانات',
+          prompt: `تعرض ثلاث شركات أسعار معدات: ${fmtNum(a)} و ${fmtNum(b)} و ${fmtNum(c)} ريالاً. أيّ السعرين أو الأسعار هو الأعلى قيمةً؟`,
+          acceptableAnswers: numAcceptable(b),
+          displayAnswer: fmtNum(b),
+          initialHint: 'جميع الأسعار من 5 خانات وتتشابه في أول خانتين يساراً؛ انتقل للخانة الثالثة.',
+          firstStepHint: `كلها تبدأ بـ ${tth}${th}، فقارن خانة المئات: ${lowH} مقابل ${highH}.`,
+          ruleUsed: 'عند تساوي عدد الخانات والخانتين الأوليين من اليسار، تحسم خانة المئات المقارنة فوراً.',
+          steps: [
+            `عشرات الألوف (${tth}) وآحاد الألوف (${th}) متساوية في الأسعار الثلاثة.`,
+            `في خانة المئات، ${highH} في ${fmtNum(b)} أكبر من ${lowH} في السعرين الآخرين.`,
+            `إذن السعر الأعلى هو ${fmtNum(b)}.`,
+          ],
+          whyCorrect: `لأن المئات (${highH}) تحسم المقارنة قبل النظر إلى العشرات والآحاد.`,
+          specificMistakes: [
+            { wrongValues: numAcceptable(a), clue: `في ${fmtNum(a)} الرقم الكبير (98) في العشرات والآحاد، بينما المئات في ${fmtNum(b)} هي ${highH}!` },
+          ],
+        };
+      } else if (outcome === 'wrong') {
+        const fourDigit = pick([1004, 1020, 2005, 1010]);
+        const threeDigit = pick([989, 997, 998]);
+        candidate = {
+          ...source,
+          prompt: `في مسابقة للقراءة، أنهى الطالب الأول ${threeDigit} صفحة وأنهى الطالب الثاني ${fmtNum(fourDigit)} صفحة. من حيث عدد الصفحات، ما العدد الأكبر؟`,
+          acceptableAnswers: numAcceptable(fourDigit),
+          displayAnswer: fmtNum(fourDigit),
+          initialHint: 'لا تبدأ بالمقارنة بين 9 و 1؛ عدّ كم خانة يتكوّن منها كل عدد أولاً.',
+          firstStepHint: `العدد ${fmtNum(fourDigit)} فيه 4 خانات (يصل للألوف)، بينما ${threeDigit} فيه 3 خانات فقط.`,
+          ruleUsed: 'في المقارنة بين الأعداد الصحيحة، العدد ذو الخانات الأكثر هو الأكبر دائماً دون استثناء.',
+          steps: [
+            `نعدّ خانات ${threeDigit}: 3 خانات فقط (مئات وعشرات وآحاد).`,
+            `نعدّ خانات ${fmtNum(fourDigit)}: 4 خانات (يصل إلى الألوف).`,
+            `بما أن 4 خانات أكثر من 3 خانات، فالعدد الأكبر هو ${fmtNum(fourDigit)}.`,
+          ],
+          whyCorrect: `لأن أي عدد من 4 خانات يبلغ ألفاً فأكثر، وهو أكبر من أي عدد من 3 خانات.`,
+          specificMistakes: [
+            { wrongValues: [String(threeDigit)], clue: `وجود الرقم 9 في ${threeDigit} لا يكفي؛ عدد الخانات (4 مقابل 3) يجعل ${fmtNum(fourDigit)} أكبر.` },
+          ],
+        };
+      } else {
+        const th = pick([3, 4, 5, 6, 7]);
+        const numHigh = th * 1000 + 400 + pick([10, 20, 30]);
+        const numLow = th * 1000 + pick([40, 50, 90]) + 9;
+        candidate = {
+          ...source,
+          prompt: `سجّل مقياسان للمسافة القراءتين ${fmtNum(numLow)} متراً و ${fmtNum(numHigh)} متراً. اكتب القراءة الأعلى منهما.`,
+          acceptableAnswers: numAcceptable(numHigh),
+          displayAnswer: fmtNum(numHigh),
+          initialHint: 'قارن من اليسار لليمين خانةً بخانة بعد التأكد من تساوي عدد الخانات.',
+          firstStepHint: `الألوف متساوية (${th})، انظر الآن لخانة المئات: 4 مقابل 0.`,
+          ruleUsed: 'المقارنة تبدأ من الخانة الكبرى يساراً، والمئات تسبق العشرات دائماً.',
+          steps: [
+            `العددان من 4 خانات ويبدآن بالرقم ${th} في الألوف.`,
+            `في المئات: ${fmtNum(numHigh)} يحتوي على 4 مئات، بينما ${fmtNum(numLow)} يحتوي على 0 مئات.`,
+            `إذن القراءة الأعلى هي ${fmtNum(numHigh)}.`,
+          ],
+          whyCorrect: `لأن 4 في منزلة المئات أكبر من 0 في منزلة المئات.`,
+          specificMistakes: [
+            { wrongValues: numAcceptable(numLow), clue: `في ${fmtNum(numLow)} المئات تساوي 0، بينما في ${fmtNum(numHigh)} المئات تساوي 4.` },
+          ],
+        };
+      }
+    } else if (
+      key === 'write-zero-placeholder' ||
+      key === 'int-server-placeholder' ||
+      key === 'cum-placeholder-compare'
+    ) {
+      const th = pick([2, 3, 4, 5, 7, 8, 9]);
+      const hun = outcome === 'correct' ? 0 : 0;
+      const ten = outcome === 'correct' ? 0 : pick([2, 4, 5, 6, 8]);
+      const one = pick([1, 3, 5, 7, 9]);
+      const num = th * 1000 + hun * 100 + ten * 10 + one;
+      const thWords: Record<number, string> = {
+        2: 'ألفان',
+        3: 'ثلاثة آلاف',
+        4: 'أربعة آلاف',
+        5: 'خمسة آلاف',
+        7: 'سبعة آلاف',
+        8: 'ثمانية آلاف',
+        9: 'تسعة آلاف',
+      };
+      const onesWords: Record<number, string> = {
+        1: 'واحد',
+        3: 'ثلاثة',
+        5: 'خمسة',
+        7: 'سبعة',
+        9: 'تسعة',
+      };
+
+      if (outcome === 'correct') {
+        candidate = {
+          ...source,
+          topicTitle: 'حفظ أكثر من خانة خالية بالصفر',
+          prompt: `ورد في فاتورة الشحن المبلغ اللفظي: «${thWords[th]} و${onesWords[one]}» ريالاً. اكتب هذا العدد بالأرقام مع الانتباه للخانات غير المنطوقة.`,
+          acceptableAnswers: numAcceptable(num),
+          displayAnswer: fmtNum(num),
+          initialHint: 'العدد يبدأ بالألوف وينتهي بالآحاد، ولم تُنطق المئات ولا العشرات.',
+          firstStepHint: `نضع ${th} في الألوف، ثم صفرين متتاليين لحفظ المئات والعشرات، ثم ${one} في الآحاد.`,
+          ruleUsed: 'كل منزلة خالية غير منطوقة داخل العدد تُحفظ بصفر مستقل كي يبقى وزن الألوف صحيحاً.',
+          steps: [
+            `الألوف = ${th}.`,
+            'المئات خالية = 0، والعشرات خالية = 0.',
+            `الآحاد = ${one}، إذن العدد بالأرقام هو ${fmtNum(num)}.`,
+          ],
+          whyCorrect: `لأن حفظ خانتي المئات والعشرات بصفرين يحافظ على قيمة ${thWords[th]}: ${fmtNum(num)}.`,
+          specificMistakes: [
+            { wrongValues: [`${th}${one}`, `${th}0${one}`], clue: `تحتاج إلى صفرين (للمئات وللعشرات) بين ${th} و${one}: ${fmtNum(num)}.` },
+          ],
+        };
+      } else {
+        candidate = {
+          ...source,
+          prompt: `في عدّاد مصعد برج تجاري، تقع ${th} في منزلة الألوف و${ten} في منزلة العشرات و${one} في منزلة الآحاد، ولا توجد أي قيمة في المئات. ما العدد الكامل الظاهر على العدّاد؟`,
+          acceptableAnswers: numAcceptable(num),
+          displayAnswer: fmtNum(num),
+          initialHint: 'تذكّر: عدد الخانات أربع، وأي منزلة لم تُذكر فيها قيمة تحصل على 0.',
+          firstStepHint: `اكتب من اليسار لليمين: ${th} (ألوف)، ثم 0 (مئات)، ثم ${ten} (عشرات)، ثم ${one} (آحاد).`,
+          ruleUsed: 'الصفر (0) في منزلة المئات الخالية يمنع اختزال العدد من أربع خانات إلى ثلاث.',
+          steps: [
+            `الألوف = ${th}، المئات خالية = 0.`,
+            `العشرات = ${ten}، الآحاد = ${one}.`,
+            `العدد الكامل هو ${fmtNum(num)}.`,
+          ],
+          whyCorrect: `لأن الصفر في المئات يحفظ مكان الرقم ${th} في الألوف.`,
+          specificMistakes: [
+            { wrongValues: [`${th}${ten}${one}`], clue: `حذف الصفر يحوّل ${fmtNum(num)} إلى مئات فقط (${th}${ten}${one})!` },
+          ],
+        };
+      }
+    } else if (key.includes('sales-round1000') || key.includes('round-nearest-1000')) {
+      const th = outcome === 'correct' ? pick([14, 18, 23, 36]) : pick([4, 6, 7, 8]);
+      const lowNum = th * 1000 + pick([380, 420, 490]);
+      const highNum = th * 1000 + pick([505, 540, 610]);
+      const highRounded = (th + 1) * 1000;
+      candidate = {
+        ...source,
+        prompt:
+          outcome === 'correct'
+            ? `في محطتين لتوليد الطاقة، سُجّل إنتاج اليوم الأول ${fmtNum(lowNum)} وحدة وإنتاج اليوم الثاني ${fmtNum(highNum)} وحدة. عند تقريب إنتاج كل يوم لأقرب ألف، اكتب القيمة المقربة الأكبر.`
+            : `أُحصي ${fmtNum(highNum)} زائراً في معرض تقني. إذا أراد المنظم تقريب العدد لأقرب ألف في الإعلان الرسمي، فما العدد المقرّب؟`,
+        acceptableAnswers: numAcceptable(highRounded),
+        displayAnswer: fmtNum(highRounded),
+        initialHint: 'للتقريب لأقرب ألف، انظر إلى منزلة المئات وحدها (هل هي 5 فأكثر؟).',
+        firstStepHint: `في ${fmtNum(highNum)}، الرقم في منزلة المئات هو ${Math.floor((highNum % 1000) / 100)} (≥ 5).`,
+        ruleUsed: 'عند التقريب لأقرب ألف، ترفع المئات 5 فأكثر منزلة الألوف بمقدار 1 وتتحول الخانات الثلاث إلى أصفار.',
+        steps: [
+          `نحدد منزلة الألوف (${th}) وننظر لخانة المئات المجاورة (${Math.floor((highNum % 1000) / 100)}).`,
+          `بما أن المئات 5 فأكثر، ترتفع الألوف إلى ${th + 1} وتصبح القيمة المقربة ${fmtNum(highRounded)}.`,
+        ],
+        whyCorrect: `لأن ${fmtNum(highNum)} يجاوز منتصف الألف (500) فيُقرّب إلى ${fmtNum(highRounded)}.`,
+        specificMistakes: [
+          { wrongValues: numAcceptable(th * 1000), clue: `خانة المئات 5 فأكثر في ${fmtNum(highNum)}، لذا يرتفع التقريب إلى ${fmtNum(highRounded)}.` },
+        ],
+      };
+    } else {
+      // Fallback varied representation for any other conceptKey (e.g., cum-compose-and-round100, cum-write-and-round1000, etc.)
+      const th = pick([2, 3, 4, 5, 7, 8]);
+      const hun = pick([2, 3, 4, 6, 7, 8]);
+      const ten = outcome === 'correct' ? pick([5, 6, 7, 8]) : pick([1, 2, 3, 4]);
+      const one = pick([1, 3, 5, 7, 9]);
       const num = th * 1000 + hun * 100 + ten * 10 + one;
       const rounded = ten >= 5 ? th * 1000 + (hun + 1) * 100 : th * 1000 + hun * 100;
       candidate = {
         ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt:
-          key === 'cum-compose-and-round100'
-            ? `كوّن العدد الذي فيه: ${th} ألوف و${hun} مئات و${ten} عشرات و${one} آحاد، ثم قرّبه لأقرب مئة.`
-            : `قرّب العدد ${fmtNum(num)} لأقرب مئة.`,
+        topicTitle: 'تكوين العدد والتقريب لأقرب مئة',
+        prompt: `على لوحة شحن ذكية تظهر المنازل التالية: ${one} آحاد، و${ten} عشرات، و${hun} مئات، و${th} ألوف. رتّب العدد أولاً ثم قرّبه لأقرب مئة.`,
         acceptableAnswers: numAcceptable(rounded),
         displayAnswer: fmtNum(rounded),
-        firstStepHint:
-          key === 'cum-compose-and-round100'
-            ? `العدد المكوّن هو ${fmtNum(num)}، ومنزلة عشراته ${ten}.`
-            : `منزلة المئات هي ${hun}، والرقم في العشرات على يمينها هو ${ten}.`,
+        initialHint: 'لاحظ أن المنازل في السؤال ذُكرت من الآحاد إلى الألوف؛ رتّبها من اليسار لليمين ثم قرّب.',
+        firstStepHint: `بعد ترتيب المنازل من اليسار (ألوف إلى آحاد) يصبح العدد ${fmtNum(num)}.`,
+        ruleUsed: 'نرتب الخانات من اليسار لليمين حسب قيمتها المكانية، ثم نفحص العشرات للتقريب لأقرب مئة.',
         steps: [
-          `ننظر للعدد ${fmtNum(num)}؛ منزلة المئات هي ${hun}، وخانة العشرات هي ${ten}.`,
-          ten >= 5
-            ? `بما أن العشرات ${ten} (≥ 5)، نرفع المئات إلى ${hun + 1} وتتحول العشرات والآحاد لأصفار: ${fmtNum(rounded)}.`
-            : `بما أن العشرات ${ten} (< 5)، تبقى المئات ${hun} وتتحول العشرات والآحاد لأصفار: ${fmtNum(rounded)}.`,
+          `نرتب الخانات: ${th} ألوف، ${hun} مئات، ${ten} عشرات، ${one} آحاد ← ${fmtNum(num)}.`,
+          `خانة العشرات هي ${ten} (${ten >= 5 ? '5 فأكثر فترفع المئات' : 'أقل من 5 فتثبت المئات'}).`,
+          `إذن الناتج بعد التقريب لأقرب مئة هو ${fmtNum(rounded)}.`,
         ],
-        whyCorrect: `لأن خانة العشرات ${ten} تحدد اتجاه التقريب لأقرب مئة ليصبح الناتج ${fmtNum(rounded)}.`,
-      };
-    } else if (
-      key === 'round-nearest-1000' ||
-      key === 'cum-write-and-round1000' ||
-      key === 'cum-max-digits-round' ||
-      key === 'int-sales-round1000'
-    ) {
-      const th = pick([2, 3, 4, 5, 6, 7, 8]);
-      const hun = pick([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-      const ten = pick([2, 4, 6, 8]);
-      const one = pick([1, 3, 5, 7]);
-      const num = th * 1000 + hun * 100 + ten * 10 + one;
-      const rounded = hun >= 5 ? (th + 1) * 1000 : th * 1000;
-      candidate = {
-        ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `قرّب العدد ${fmtNum(num)} لأقرب ألف.`,
-        acceptableAnswers: numAcceptable(rounded),
-        displayAnswer: fmtNum(rounded),
-        firstStepHint: `منزلة الألوف هي ${th}، ومنزلة المئات المجاورة لها هي ${hun}.`,
-        steps: [
-          `نحدد رقم الألوف (${th}) ونفحص رقم المئات الذي يليه مباشرة (${hun}).`,
-          hun >= 5
-            ? `بما أن ${hun} (≥ 5)، نرفع الألوف إلى ${th + 1} ونضع ثلاثة أصفار: ${fmtNum(rounded)}.`
-            : `بما أن ${hun} (< 5)، تبقى الألوف ${th} ونضع ثلاثة أصفار: ${fmtNum(rounded)}.`,
-        ],
-        whyCorrect: `لأن رقم المئات ${hun} يجعل ${fmtNum(num)} أقرب إلى ${fmtNum(rounded)}.`,
-      };
-    } else if (key === 'cum-bundle-and-compare') {
-      const low = pick([2, 3, 4]);
-      const high = pick([6, 7, 8, 9]);
-      const firstNum = low * 10 + high;
-      const secondNum = high * 10 + low;
-      candidate = {
-        ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `العدد الأول يتكوّن من ${low} حزم عشرات و${high} وحدات مفردة، والعدد الثاني هو ${secondNum}. اكتب العدد الأكبر منهما.`,
-        acceptableAnswers: [String(secondNum)],
-        displayAnswer: String(secondNum),
-        firstStepHint: `${low} حزم عشرات و${high} وحدات مفردة تساوي العدد ${firstNum}.`,
-        steps: [
-          `العدد الأول: ${low} في العشرات و${high} في الآحاد = ${firstNum}.`,
-          `نقارن بين ${firstNum} و ${secondNum} من اليسار (العشرات): الرقم ${high} أكبر من الرقم ${low}.`,
-          `إذن العدد الأكبر هو ${secondNum}.`,
-        ],
-        whyCorrect: `لأن ${high} في خانة العشرات (${secondNum}) أكبر من ${low} في خانة العشرات (${firstNum}).`,
+        whyCorrect: `لأن العدد المرتب هو ${fmtNum(num)} وعشراته ${ten} فتجعله أقرب إلى ${fmtNum(rounded)}.`,
         specificMistakes: [
-          { wrongValues: [String(firstNum)], clue: `${firstNum} هو العدد الأول، و${secondNum} أكبر لأن عشراته ${high}.` },
-        ],
-      };
-    } else if (key === 'cum-round-and-compare' || key === 'int-elevation-round-compare') {
-      const th = pick([1, 2, 3, 4, 5]);
-      const hun = pick([2, 3, 4, 5, 6]);
-      const lowTen = pick([1, 2, 3, 4]);
-      const highTen = pick([6, 7, 8, 9]);
-      const numLow = th * 1000 + hun * 100 + lowTen * 10 + 2;
-      const numHigh = th * 1000 + hun * 100 + highTen * 10 + 4;
-      const roundedLow = th * 1000 + hun * 100;
-      const roundedHigh = th * 1000 + (hun + 1) * 100;
-      candidate = {
-        ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `قرّب العدد ${fmtNum(numLow)} لأقرب مئة، وقرّب العدد ${fmtNum(numHigh)} لأقرب مئة، ثم اكتب الناتج الأكبر.`,
-        acceptableAnswers: numAcceptable(roundedHigh),
-        displayAnswer: fmtNum(roundedHigh),
-        firstStepHint: `العدد ${fmtNum(numLow)} عشراته ${lowTen} (< 5) فيُقرّب إلى ${fmtNum(roundedLow)}، والعدد ${fmtNum(numHigh)} عشراته ${highTen} (≥ 5).`,
-        steps: [
-          `تقريب ${fmtNum(numLow)} لأقرب مئة: العشرات ${lowTen} (< 5) ← ${fmtNum(roundedLow)}.`,
-          `تقريب ${fmtNum(numHigh)} لأقرب مئة: العشرات ${highTen} (≥ 5) ← ${fmtNum(roundedHigh)}.`,
-          `بالمقارنة بين ${fmtNum(roundedLow)} و ${fmtNum(roundedHigh)}، الناتج الأكبر هو ${fmtNum(roundedHigh)}.`,
-        ],
-        whyCorrect: `لأن ${fmtNum(numHigh)} يرتفع لأعلى إلى ${fmtNum(roundedHigh)} بينما يبقى ${fmtNum(numLow)} عند ${fmtNum(roundedLow)}.`,
-        specificMistakes: [
-          { wrongValues: numAcceptable(roundedLow), clue: `${fmtNum(roundedLow)} هو تقريب العدد الأصغر، والمطلوب الناتج المقرب الأكبر (${fmtNum(roundedHigh)}).` },
-        ],
-      };
-    } else if (key === 'cum-place-value-compare') {
-      const hunDigit = pick([6, 7, 8, 9]);
-      const thDigit = pick([2, 3, 4, 5]);
-      const numA = 1000 + hunDigit * 100 + 35;
-      const numB = thDigit * 1000 + 142;
-      const ans = thDigit * 1000;
-      candidate = {
-        ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `أيهما أكبر قيمة مكانية: الرقم ${hunDigit} في العدد ${fmtNum(numA)} أم الرقم ${thDigit} في العدد ${fmtNum(numB)}؟ اكتب القيمة المكانية الأكبر.`,
-        acceptableAnswers: numAcceptable(ans),
-        displayAnswer: fmtNum(ans),
-        firstStepHint: `الرقم ${hunDigit} في ${fmtNum(numA)} يقع في المئات (${hunDigit * 100})، بينما الرقم ${thDigit} في ${fmtNum(numB)} يقع في الألوف.`,
-        steps: [
-          `القيمة المكانية للرقم ${hunDigit} في ${fmtNum(numA)} (المئات) = ${hunDigit * 100}.`,
-          `القيمة المكانية للرقم ${thDigit} في ${fmtNum(numB)} (الألوف) = ${fmtNum(ans)}.`,
-          `بمقارنة ${fmtNum(ans)} (4 خانات) و ${hunDigit * 100} (3 خانات)، تكون القيمة الأكبر هي ${fmtNum(ans)}.`,
-        ],
-        whyCorrect: `لأن الرقم ${thDigit} في منزلة الألوف (${fmtNum(ans)}) أكبر من ${hunDigit} في منزلة المئات (${hunDigit * 100}).`,
-        specificMistakes: [
-          { wrongValues: [String(hunDigit * 100), String(hunDigit)], clue: `${hunDigit * 100} في المئات أصغر من ${fmtNum(ans)} في الألوف.` },
-        ],
-      };
-    } else if (key === 'int-odometer-round') {
-      const th = pick([3, 4, 5, 6, 7, 8]);
-      const ten = pick([5, 6, 7, 8, 9]);
-      const num = th * 1000 + 900 + ten * 10;
-      const rounded = (th + 1) * 1000;
-      candidate = {
-        ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `يشير عدّاد مسافة إلى ${fmtNum(num)} كيلومتراً. عند تقريبه لأقرب مئة كيلومتر، كم يصبح العدد؟`,
-        acceptableAnswers: numAcceptable(rounded),
-        displayAnswer: fmtNum(rounded),
-        firstStepHint: `في ${fmtNum(num)}، المئات 9 والعشرات ${ten} (≥ 5)، لذا ترتفع المئات إلى الألف التالية.`,
-        steps: [
-          `منزلة المئات هي 9 والعشرات التي تسبقها هي ${ten} (5 فأكثر).`,
-          `برفع المئات بعد ${fmtNum(th * 1000 + 900)} ننتقل إلى مضاعف المئة التالي وهو ${fmtNum(rounded)}.`,
-        ],
-        whyCorrect: `لأن ${fmtNum(num)} أقرب إلى ${fmtNum(rounded)} على خط الأعداد.`,
-      };
-    } else if (key === 'int-packaging-bundles') {
-      const hun = pick([2, 3, 5, 6, 7, 8, 9]);
-      const one = pick([1, 2, 4, 5, 7, 8, 9]);
-      const num = hun * 100 + one;
-      candidate = {
-        ...source,
-        id: uid,
-        isSimilarVariant: true,
-        prompt: `في مصنع تعبئة، جُهّزت شحنة فيها ${hun} صناديق مئات و${one} قطع مفردة دون أي علب عشرات. ما العدد الذي يمثّل كمية الشحنة؟`,
-        acceptableAnswers: [String(num)],
-        displayAnswer: String(num),
-        firstStepHint: `نضع ${hun} في المئات، و0 في العشرات الخالية، و${one} في الآحاد.`,
-        steps: [
-          `صناديق المئات = ${hun} في خانة المئات.`,
-          `علب العشرات = لا يوجد، فنضع 0 في خانة العشرات لحفظ المنزلة.`,
-          `القطع المفردة = ${one} في الآحاد، فيكون العدد ${num}.`,
-        ],
-        whyCorrect: `لأن الصفر في خانة العشرات يحفظ موقع المئات ليبقى العدد ${num}.`,
-        specificMistakes: [
-          { wrongValues: [`${hun}${one}`], clue: `${hun}${one} يعني ${hun} عشرات فقط! هنا لديك ${hun} مئات، فتُكتب ${num}.` },
-        ],
-      };
-    } else {
-      // write-zero-placeholder / int-server-placeholder / cum-placeholder-compare / others
-      const th = pick([2, 3, 4, 5, 7, 8, 9]);
-      const ten = pick([1, 2, 4, 5, 6, 7, 8]);
-      const one = pick([1, 2, 3, 5, 6, 8, 9]);
-      const num = th * 1000 + ten * 10 + one;
-      candidate = {
-        ...source,
-        id: uid,
-        category: source.category,
-        difficulty: source.difficulty,
-        topicTitle: source.topicTitle || 'قراءة الأعداد وكتابتها',
-        conceptKey: source.conceptKey,
-        isSimilarVariant: true,
-        prompt: `اكتب بالأرقام العدد الذي يتكوّن من: ${th} في الألوف، و${ten} في العشرات، و${one} في الآحاد، مع خلوّ منزلة المئات.`,
-        acceptableAnswers: numAcceptable(num),
-        displayAnswer: fmtNum(num),
-        inputHint: 'تذكر حفظ الخانة الفارغة بالصفر',
-        initialHint: 'للعدد 4 منازل (ألوف، مئات، عشرات، آحاد)، ضع صفراً في المنزلة الخالية.',
-        firstStepHint: `نضع ${th} في الألوف، ثم 0 في المئات، ثم ${ten} في العشرات، ثم ${one} في الآحاد.`,
-        ruleUsed: 'عند خلوّ أي منزلة وسط العدد، نضع فيها الصفر (0) لحفظ مكانها.',
-        steps: [
-          `الألوف = ${th}، والمئات خالية فنضع فيها 0.`,
-          `العشرات = ${ten}، والآحاد = ${one}.`,
-          `إذن العدد هو ${fmtNum(num)}.`,
-        ],
-        whyCorrect: `لأن الصفر يحفظ منزلة المئات الخالية ليحتفظ الرقم ${th} بقيمته في الألوف.`,
-        mistakeClue: 'تأكد من كتابة الصفر في خانة المئات الخالية.',
-        specificMistakes: [
-          { wrongValues: [`${th}${ten}${one}`], clue: `نسيتَ وضع الصفر لحفظ خانة المئات الفارغة! العدد الصحيح هو ${fmtNum(num)}.` },
+          { wrongValues: numAcceptable(num), clue: `رتّبتَ العدد صحيحاً (${fmtNum(num)})! أكمل خطوة التقريب لأقرب مئة (${fmtNum(rounded)}).` },
         ],
       };
     }
 
-    if (candidate && !avoidPrompts.has(candidate.prompt.trim())) {
-      const cleaned: SmartExerciseItem = {
-        ...candidate,
-        specificMistakes:
-          candidate.specificMistakes === source.specificMistakes &&
-          candidate.displayAnswer !== source.displayAnswer
-            ? undefined
-            : candidate.specificMistakes,
-        options: undefined,
-        howApplied: candidate.ruleUsed,
-        whyNeeded: candidate.whyCorrect,
-        isCore: false,
-        isSimilarVariant: true,
-      };
-      return {
-        ...cleaned,
-        options: buildSafeOptionsForExercise(cleaned),
-      };
+    if (
+      candidate &&
+      candidate.prompt.trim() !== source.prompt.trim() &&
+      !avoidPrompts.has(candidate.prompt.trim()) &&
+      isExerciseSafeForLesson(lesson.id, candidate)
+    ) {
+      return finalizeCandidate(candidate);
     }
   }
 
-  // Guaranteed unique fallback from curated pool
+  // Guaranteed unique final fallback from curated pool with different wording
   const pool = getFallbackPoolForLesson(lesson, source.category);
   const alt =
-    pool.find((x) => !avoidPrompts.has(x.prompt.trim())) ??
+    pool.find(
+      (x) => x.prompt.trim() !== source.prompt.trim() && !avoidPrompts.has(x.prompt.trim())
+    ) ??
     pool.find((x) => x.id !== source.id) ??
     source;
-  const fallbackCleaned: SmartExerciseItem = {
-    ...alt,
-    id: uid,
-    difficulty: source.difficulty,
-    options: buildSafeOptionsForExercise({ ...alt, id: uid }),
-    howApplied: alt.howApplied ?? alt.ruleUsed,
-    whyNeeded: alt.whyNeeded ?? alt.whyCorrect,
-    isSimilarVariant: true,
-    isCore: false,
+
+  return finalizeCandidate(alt);
+}
+
+/**
+ * Backwards-compatible wrapper for generating a similar exercise when idle.
+ */
+export function generateParametricSimilarExercise(
+  lesson: LessonData,
+  source: SmartExerciseItem,
+  avoidPrompts: Set<string>
+): SmartExerciseItem {
+  return generateAdaptiveSimilarExercise(lesson, source, avoidPrompts, {
+    attemptOutcome: 'idle',
+  });
+}
+
+/**
+ * Generates a fresh batch of syllabus-safe exercises across Lesson skills for "توليد المزيد".
+ */
+export function generateExtraExerciseBatch(
+  lesson: LessonData,
+  existingPrompts: Set<string>,
+  count = 3
+): SmartExerciseItem[] {
+  const batch: SmartExerciseItem[] = [];
+  const usedPrompts = new Set(existingPrompts);
+  const categories: ExerciseCategory[] = ['graduated', 'cumulative', 'integrative'];
+
+  for (let i = 0; i < count; i++) {
+    const cat = categories[i % categories.length];
+    const pool = getFallbackPoolForLesson(lesson, cat);
+    const unused = pool.find((ex) => !usedPrompts.has(ex.prompt.trim()));
+
+    let item: SmartExerciseItem;
+    if (unused) {
+      item = {
+        ...unused,
+        id: `batch-${cat}-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+        options: buildSafeOptionsForExercise(unused),
+        howApplied: unused.howApplied ?? unused.ruleUsed,
+        whyNeeded: unused.whyNeeded ?? unused.whyCorrect,
+        isCore: false,
+      };
+    } else {
+      const seed = pool[i % Math.max(1, pool.length)] ?? getCoreTenExercisesForLesson(lesson)[i];
+      item = generateAdaptiveSimilarExercise(lesson, seed, usedPrompts, {
+        attemptOutcome: i === count - 1 ? 'correct' : 'idle',
+      });
+      item = {
+        ...item,
+        id: `batch-${cat}-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+        isSimilarVariant: false,
+        adaptiveNote: undefined,
+        isCore: false,
+      };
+    }
+
+    if (isExerciseSafeForLesson(lesson.id, item)) {
+      usedPrompts.add(item.prompt.trim());
+      batch.push(item);
+    }
+  }
+
+  return batch;
+}
+
+export function isIllustrativeExampleSafe(
+  lessonId: number,
+  raw: unknown,
+  currentEx: SmartExerciseItem
+): raw is IllustrativeConceptExample {
+  if (!raw || typeof raw !== 'object') return false;
+  const item = raw as Partial<IllustrativeConceptExample>;
+  if (
+    typeof item.title !== 'string' ||
+    item.title.trim().length < 2 ||
+    typeof item.exampleSituation !== 'string' ||
+    item.exampleSituation.trim().length < 4 ||
+    typeof item.conceptExplanation !== 'string' ||
+    item.conceptExplanation.trim().length < 4 ||
+    typeof item.takeaway !== 'string' ||
+    item.takeaway.trim().length < 3 ||
+    !Array.isArray(item.stepByStep) ||
+    item.stepByStep.length === 0 ||
+    item.stepByStep.some((s) => typeof s !== 'string' || s.trim().length < 2)
+  ) {
+    return false;
+  }
+
+  const combined = [
+    item.title,
+    item.exampleSituation,
+    item.conceptExplanation,
+    item.takeaway,
+    ...item.stepByStep,
+  ].join(' ');
+
+  if (lessonId === 1) {
+    if (/[+×÷*/%^−]/.test(combined) || /(?:\d\s*-\s*\d|^\s*-\s*\d)/.test(combined)) {
+      return false;
+    }
+    if (
+      /(اجمع|اطرح|اضرب|اقسم|ناتج الجمع|ناتج الطرح|ناتج الضرب|القسمة|كسر عشري|فواصل عشري|معادلة جبرية|جذر تربيعي|الأسس|نسبة مئوية|عدد سالب)/.test(
+        combined
+      )
+    ) {
+      return false;
+    }
+  }
+
+  // Never repeat or solve the student's current exercise prompt
+  const promptClean = currentEx.prompt.trim();
+  if (promptClean && combined.includes(promptClean)) {
+    return false;
+  }
+
+  // Prevent leaking multi-digit current exercise answers inside the illustrative example
+  const normCombinedDigits = normalizeAnswerForLookup(combined).replace(/[,\u060C\u066C]+/g, '');
+  const ansNorm = normalizeAnswerForLookup(currentEx.displayAnswer).replace(/[,\u060C\u066C\s]+/g, '');
+  if (ansNorm && ansNorm.length >= 2 && ansNorm !== '10') {
+    const escaped = ansNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const boundaryRe = new RegExp(`(^|\\D)${escaped}(\\D|$)`);
+    if (boundaryRe.test(normCombinedDigits)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export function getIllustrativeExampleForExercise(
+  lesson: LessonData,
+  currentEx: SmartExerciseItem,
+  previousLessons: LessonData[] = []
+): IllustrativeConceptExample {
+  const pickSafe = (candidates: IllustrativeConceptExample[]): IllustrativeConceptExample => {
+    for (const c of candidates) {
+      if (isIllustrativeExampleSafe(lesson.id, c, currentEx)) {
+        return c;
+      }
+    }
+    return candidates[0];
   };
-  return fallbackCleaned;
+
+  if (lesson.id !== 1) {
+    const prevRef =
+      previousLessons.length > 0
+        ? ` مع البناء على ما سبق في «${previousLessons[previousLessons.length - 1].title}».`
+        : '';
+    const worked = lesson.workedExample;
+    const canUseWorked =
+      worked &&
+      worked.problem.trim() !== currentEx.prompt.trim() &&
+      worked.steps.length > 0;
+
+    if (currentEx.isSimilarVariant) {
+      const simplified: IllustrativeConceptExample = {
+        title: `تبسيط فكرة «${currentEx.topicTitle}» بمثال يومي سهل`,
+        exampleSituation: canUseWorked
+          ? `فكّر في صورة مبسّطة من المبدأ نفسه قبل العودة للسؤال المشابه: ${worked.problem}`
+          : `فكّر في المبدأ الأساسي بأبسط صورة داخل توصيف الدرس: ${lesson.simpleDefinition}${prevRef}`,
+        conceptExplanation: `لماذا تنجح الفكرة؟ ${currentEx.howApplied ?? currentEx.ruleUsed ?? lesson.simpleDefinition}`,
+        stepByStep: canUseWorked
+          ? worked.steps.slice(0, 3)
+          : lesson.mechanismPoints.length > 0
+            ? lesson.mechanismPoints.slice(0, 3)
+            : [
+                'ابدأ بقراءة المعطيات البسيطة أولاً دون تعقيد.',
+                `تذكّر كيف تعمل قاعدة «${currentEx.topicTitle}» في أبسط حالة داخل الدرس.`,
+                'طبّق الخطوة نفسها الآن على سؤالك المشابه بهدوء.',
+              ],
+        takeaway: `إذا فهمت منطق المثال المبسّط، تستطيع تطبيق الفكرة نفسها على السؤال المشابه دون أي صعوبة.`,
+      };
+      if (isIllustrativeExampleSafe(lesson.id, simplified, currentEx)) {
+        return simplified;
+      }
+    }
+
+    if (canUseWorked) {
+      const candidate: IllustrativeConceptExample = {
+        title: `مثال توضيحي لمهارة: ${currentEx.topicTitle}`,
+        exampleSituation: worked.problem,
+        conceptExplanation: `${lesson.simpleDefinition}${prevRef}`,
+        stepByStep: worked.steps.slice(0, 4),
+        takeaway: `بعد تتبع المثال، طبّق الفكرة نفسها على مسألتك ضمن «${lesson.title}».`,
+      };
+      if (isIllustrativeExampleSafe(lesson.id, candidate, currentEx)) {
+        return candidate;
+      }
+    }
+
+    return {
+      title: `توضيح فكرة: ${currentEx.topicTitle}`,
+      exampleSituation: `${lesson.simpleDefinition} (توصيف الدرس: ${lesson.hookSummary}${prevRef})`,
+      conceptExplanation:
+        currentEx.howApplied ??
+        currentEx.ruleUsed ??
+        `طبّق القاعدة الأساسية في «${lesson.title}» خطوة بخطوة على معطيات مسألتك.`,
+      stepByStep:
+        lesson.mechanismPoints.length > 0
+          ? lesson.mechanismPoints.slice(0, 3)
+          : [
+              'حدّد المطلوب بدقة في نص التمرين واقرأ المعطيات بالترتيب.',
+              `استحضر القاعدة المرتبطة بمهارة «${currentEx.topicTitle}» ضمن توصيف الدرس الحالي.`,
+              'جرّب كتابة النتيجة في الخانة المخصصة ثم تحقّق من صحة تفكيرك.',
+            ],
+      takeaway: `المثال يشرح طريقة التفكير العامة في «${currentEx.topicTitle}» لتتمكن من حل مسألتك بنفسك.`,
+    };
+  }
+
+  const key = currentEx.conceptKey;
+  const ansClean = normalizeAnswerForLookup(currentEx.displayAnswer).replace(/[,\u060C\u066C\s]+/g, '');
+
+  // When viewing a generated similar question ("سؤال مشابه"), always step down to a smaller,
+  // everyday, more intuitive example + plain explanation of WHY the idea works.
+  if (currentEx.isSimilarVariant) {
+    if (key.includes('zero') || key.includes('placeholder')) {
+      return pickSafe([
+        {
+          title: 'مثال يومي مبسّط: لماذا نحفظ الخانة بالصفر (0)؟',
+          exampleSituation:
+            'تخيّل 3 أوراق مالية فقط: ورقتان من فئة 100 ريال، ولا توجد أي ورقة من فئة 10، ومعها 5 ريالات مفردة (205 ريالات).',
+          conceptExplanation:
+            'لماذا تنجح الفكرة؟ الخانة الفارغة من العشرات لو تُركت بلا رقم لانضغط العدد وأصبح 25 ريالاً بدل 205! الصفر يحرس الكرسي الفارغ كي تبقى المئات في مكانها.',
+          stepByStep: [
+            'المئات فيها 2 (مئتان)، والعشرات فارغة فنضع فيها 0 حارساً للمنزلة، والآحاد فيها 5.',
+            'في الأعداد الأكبر كالألوف نطبّق المنطق نفسه: كل منزلة لم تُذكر تحصل على 0.',
+          ],
+          takeaway: 'تخيّل المنازل ككراسي متجاورة؛ أي كرسي فارغ وسط العدد يجلس فيه الصفر (0) لحفظ مكان البقية.',
+        },
+        {
+          title: 'مثال مبسّط بديل: كرسي الصفر الحارس',
+          exampleSituation:
+            'في سلة فواكه فارغة تماماً نكتب 0، وفي العدد الصغير 401 توجد 4 مئات وواحد في الآحاد دون عشرات.',
+          conceptExplanation:
+            'لماذا تنجح الفكرة؟ وجود 0 بين 4 و 1 يمنع قراءة المئات كأنها عشرات (41).',
+          stepByStep: [
+            'ابدأ بالخانة الكبرى يساراً (4).',
+            'ضع 0 في أي خانة غير منطوقة في الوسط، ثم اكتب الآحاد (1) ← 401.',
+          ],
+          takeaway: 'الصفر لا يضيف قيمة، لكنه يحمي منزلة كل رقم على يساره.',
+        },
+      ]);
+    }
+
+    if (key.includes('tens-bundle') || key.includes('packaging-bundles') || key.includes('bundle-and-compare')) {
+      return pickSafe([
+        {
+          title: 'مثال يومي مبسّط: عدّ العلب بدل العدّ بالحبة',
+          exampleSituation:
+            'لديك علبتان من ألوان التلوين، في كل علبة 10 أقلام ولا يوجد أي قلم مفرد على الطاولة.',
+          conceptExplanation:
+            'لماذا تنجح الفكرة؟ كل علبة عشرة تُختصر برقم واحد في الخانة الثانية من اليمين (العشرات)، ولأن الطاولة خالية من الأقلام المفردة نضع 0 في الآحاد فتصبح 20.',
+          stepByStep: [
+            'كم علبة عشرة لدينا؟ 2 ← نكتب 2 في العشرات.',
+            'كم قلماً مفرداً بقي خارج العلب؟ لا شيء ← نكتب 0 في الآحاد، فيُقرأ العدد 20.',
+          ],
+          takeaway: 'ضع عدد الحزم في العشرات، وتذكّر وضع 0 في الآحاد عند عدم وجود عناصر مفردة.',
+        },
+        {
+          title: 'مثال مبسّط بديل: رزم العشرات',
+          exampleSituation:
+            'أربع ربطات من البطاقات، في كل ربطة 10 بطاقات ولا توجد بطاقة منفردة.',
+          conceptExplanation:
+            'لماذا تنجح الفكرة؟ كتابة 4 وحدها تعني 4 بطاقات فقط، أما 40 فتعني 4 رزم من عشرة.',
+          stepByStep: [
+            'ضع 4 في خانة العشرات.',
+            'احفظ خانة الآحاد الفارغة بالصفر: 40.',
+          ],
+          takeaway: 'كل عشرة كاملة تتحرك خانة واحدة نحو اليسار وتترك 0 في الآحاد.',
+        },
+      ]);
+    }
+
+    if (key.includes('place-value') || key.includes('write-and-place') || key.includes('serial-place')) {
+      return pickSafe([
+        {
+          title: 'مثال يومي مبسّط: سرّ موقع الرقم داخل العدد',
+          exampleSituation:
+            'انظر لعدد صغير من 3 خانات مثل 352، لنعرف وزن الرقم 3 والرقم 5.',
+          conceptExplanation:
+            'لماذا تنجح الفكرة؟ كل خطوة نتقدمها من اليمين لليسار تكبر قيمة المنزلة: أول خانة آحاد، الثانية عشرات (صفر واحد يمينها)، الثالثة مئات (صفران)، الرابعة ألوف (3 أصفار).',
+          stepByStep: [
+            'في 352: على يمين 5 توجد خانة واحدة (2)، فنستبدلها بصفر واحد ← قيمة 5 هي 50.',
+            'على يمين 3 توجد خانتان (5 و 2)، فنستبدلهما بصفرين ← قيمة 3 هي 300.',
+            'الطريقة نفسها تنطبق تماماً على الأعداد ذات 4 أو 5 خانات بعدّ الخانات التي تقع يمين الرقم.',
+          ],
+          takeaway: 'لا يتغيّر أسلوب الحل بكبر العدد: عدّ الخانات الواقعة يمين الرقم واستبدلها بأصفار.',
+        },
+        {
+          title: 'مثال مبسّط بديل: وزن كل منزلة',
+          exampleSituation:
+            'في العدد البسيط 419 نريد وزن الرقم 4.',
+          conceptExplanation:
+            'لماذا تنجح الفكرة؟ الرقم 4 يجلس في الكرسي الثالث من اليمين (المئات)، لذا يزن مئات.',
+          stepByStep: [
+            'عدّ من اليمين: 9 (آحاد)، 1 (عشرات)، 4 (مئات).',
+            'ضع صفرين مكان الخانتين على يمينه فتصبح قيمته 400.',
+          ],
+          takeaway: 'عدّ الخانات من اليمين لليسار يكشف لك القيمة المكانية فوراً.',
+        },
+      ]);
+    }
+
+    if (key.includes('compare') || key.includes('order')) {
+      return pickSafe([
+        {
+          title: 'مثال يومي مبسّط: لماذا يغلب 102 العدد 98؟',
+          exampleSituation:
+            'قارن في سباق بسيط بين نقطتين: 98 نقطة مقابل 102 نقطة، ثم بين 340 و 319.',
+          conceptExplanation:
+            'لماذا تنجح الفكرة؟ العدد ذو الخانات الأكثر قد بلغ منزلة أكبر أصلاً (وصل للمئات بينما 98 ما زال في العشرات)، فلا تنخدع بكبر الرقم 9!',
+          stepByStep: [
+            '98 له خانتان فقط بينما 102 له 3 خانات ← 102 أكبر مباشرة.',
+            'في 340 و 319 تساوت الخانات (3) والمئات (3)، فننتقل للخانة التالية من اليسار (العشرات): 4 أكبر من 1 ← إذن 340 أكبر.',
+          ],
+          takeaway: 'قاعدة من خطوتين لأي عدد مهما كبر: عدّ الخانات أولاً، وإذا تساوت قارن من أقصى اليسار.',
+        },
+        {
+          title: 'مثال مبسّط بديل: خطوة المقارنة من اليسار',
+          exampleSituation:
+            'أيّهما أكبر: 215 أم 199؟',
+          conceptExplanation:
+            'لماذا تنجح الفكرة؟ المئة الأولى (2 في 215) تغلب مئة واحدة (1 في 199) مهما كانت العشرات والآحاد كبيرة.',
+          stepByStep: [
+            'كلا العددين من 3 خانات.',
+            'ننظر لأقصى اليسار (المئات): 2 أكبر من 1، إذن 215 أكبر.',
+          ],
+          takeaway: 'الخانة الكبرى يساراً هي صاحبة القرار الأول عند تساوي عدد الخانات.',
+        },
+      ]);
+    }
+
+    if (key === 'round-nearest-10' || key === 'cum-read-and-round10') {
+      return pickSafe([
+        {
+          title: 'مثال يومي مبسّط: أقرب محطة على الطريق',
+          exampleSituation:
+            'تخيّل طريقاً عليه محطتان عند 20 و 30؛ إذا وقفت عند النقطة 23 أو 28، فأيّ محطة أقرب إليك؟',
+          conceptExplanation:
+            'لماذا تنجح الفكرة؟ النقطة 25 في المنتصف تماماً؛ قبل المنتصف (1 إلى 4) نكون أقرب للمحطة السابقة، ومن المنتصف فأكثر (5 إلى 9) نصل أسرع للمحطة التالية.',
+          stepByStep: [
+            'عند 23: الآحاد 3 أقل من 5 ← نرجع للأقرب وهو 20.',
+            'عند 28: الآحاد 8 (5 فأكثر) ← نتقدّم للأقرب وهو 30.',
+          ],
+          takeaway: 'اسأل نفسك: هل تجاوزتَ منتصف المسافة (5)؟ إن لم تتجاوزها فاثبت، وإن بلغتها فارتقِ.',
+        },
+      ]);
+    }
+
+    if (
+      key === 'cum-max-digits-round' ||
+      key.includes('round-nearest-1000') ||
+      key.includes('sales-round1000') ||
+      key.includes('write-and-round1000') ||
+      key.includes('odometer-round') ||
+      key.includes('elevation-round-compare')
+    ) {
+      return pickSafe([
+        {
+          title: 'مثال يومي مبسّط: هل بلغنا منتصف الألف (500)؟',
+          exampleSituation:
+            'بين علامتي 1,000 متر و 2,000 متر يقع المنتصف عند 1,500 متر. تخيّل متسابقاً عند 1,390 وآخر عند 1,610.',
+          conceptExplanation:
+            'لماذا تنجح الفكرة؟ المئات هي التي تحدد هل عبرنا علامة المنتصف (5 مئات) أم لا؛ أما العشرات والآحاد فهي تفاصيل صغيرة لا تغيّر الجانب الذي نقف فيه.',
+          stepByStep: [
+            'في 1,390: المئات 3 (قبل المنتصف 5) ← أقرب إلى 1,000.',
+            'في 1,610: المئات 6 (بعد المنتصف 5) ← أقرب إلى 2,000.',
+          ],
+          takeaway: 'عند التقريب لأقرب ألف انظر إلى رقم المئات وحده: أقل من 5 يثبّت الألف، و5 فأكثر يرفعها.',
+        },
+        {
+          title: 'مثال مبسّط بديل: قاعدة المنتصف في الألوف',
+          exampleSituation:
+            'تقريب 2,490 و 2,520 لأقرب ألف.',
+          conceptExplanation:
+            'لماذا تنجح الفكرة؟ 4 مئات لم تصل بعد لمنتصف الألف، بينما 5 مئات بلغت المنتصف فترفع الألف.',
+          stepByStep: [
+            '2,490 مئاته 4 ← يثبت عند 2,000.',
+            '2,520 مئاته 5 ← يرتفع إلى 3,000.',
+          ],
+          takeaway: 'الرقم 5 في المئات هو نقطة التحول نحو الألف التالية.',
+        },
+      ]);
+    }
+
+    // Simpler everyday example for rounding to nearest 100 (including 9 -> 10 carry-over intuition!)
+    const mentionsNineCarry =
+      currentEx.topicTitle.includes('9') || currentEx.topicTitle.includes('الارتقاء');
+    return pickSafe([
+      mentionsNineCarry
+        ? {
+            title: 'مثال يومي مبسّط: ماذا يحدث عند ارتفاع 9 مئات؟',
+            exampleSituation:
+              'تخيّل 9 مئات (900) واقتربنا بمقدار 70 إلى 970؛ ما المئة الكاملة التالية بعد 9 مئات؟ إنها 10 مئات أي 1,000!',
+            conceptExplanation:
+              'لماذا تنجح الفكرة؟ المئات تسير مئةً تلو مئة: 700، 800، 900، والمئة التالية بعد 900 مباشرة هي 1,000 — تماماً كما يلي الرقم 9 الرقم 10.',
+            stepByStep: [
+              'في 970: المئات 9 والعشرات 7 (5 فأكثر) فننتقل للمئة التالية.',
+              'بعد 9 مئات تأتي 10 مئات أي 1,000.',
+            ],
+            takeaway: 'عندما ترتفع خانة فيها 9، تصبح 0 وتزيد الخانة التي على يسارها بمقدار 1.',
+          }
+        : {
+            title: 'مثال يومي مبسّط: أي مئة كاملة أقرب؟',
+            exampleSituation:
+              'بين 200 و 300 يقع المنتصف عند 250. أين يقع 239 وأين يقع 261؟',
+            conceptExplanation:
+              'لماذا تنجح الفكرة؟ رغم أن الآحاد 9 في 239 تبدو كبيرة، فإن العشرات 3 فقط؛ أي أننا لم نبلغ 250 بعد، لذلك 239 ما زال أقرب إلى 200!',
+            stepByStep: [
+              'في 239: العشرات 3 (أقل من 5) ← نثبت عند 200.',
+              'في 261: العشرات 6 (5 فأكثر) ← نرتقي إلى 300.',
+            ],
+            takeaway: 'تجاهل الآحاد تماماً عند التقريب لأقرب مئة، واسأل خانة العشرات وحدها: هل بلغت 5؟',
+          },
+      {
+        title: 'مثال مبسّط بديل: التقريب لأقرب مئة',
+        exampleSituation:
+          'تقدير العددين 428 و 471 لأقرب مئة.',
+        conceptExplanation:
+          'لماذا تنجح الفكرة؟ العشرات هي خط المنتصف (50) داخل كل مئة.',
+        stepByStep: [
+          '428 عشراته 2 (< 5) ← 400.',
+          '471 عشراته 7 (≥ 5) ← 500.',
+        ],
+        takeaway: 'القرار دائماً بيد الخانة التي على يمين المنزلة المطلوبة مباشرة.',
+      },
+    ]);
+  }
+
+  if (key.includes('zero') || key.includes('placeholder')) {
+    return pickSafe([
+      {
+        title: 'مثال توضيحي: دور الصفر (0) في الفراغ وحفظ المنزلة',
+        exampleSituation:
+          'تخيّل سجلّاً يُطلب فيه كتابة «خمسة آلاف واثنان» بالأرقام، أو قراءة عدّاد خالٍ تماماً لا يحتوي أي قطعة.',
+        conceptExplanation:
+          'الصفر (0) يعني انعدام الكمية عند العدّ، وعند كتابة الأعداد الكبيرة يحفظ مكان أي منزلة غير منطوقة حتى لا تتغيّر قيمة الخانات الأكبر.',
+        stepByStep: [
+          'عند فراغ المكان تماماً من أي عنصر نضع الرمز 0 لتمييزه عن وجود عنصر واحد (1).',
+          'في «خمسة آلاف واثنان»: نضع 5 في الألوف، ثم 0 للمئات الخالية، ثم 0 للعشرات الخالية، ثم 2 في الآحاد.',
+          'النتيجة هي 5,002 — ولو حذفنا الصفرين لانقلب المعنى إلى 52 فقط!',
+        ],
+        takeaway: 'أي خانة غير منطوقة وسط العدد يُحفظ مكانها بالصفر (0) ليبقى وزن الخانات الكبرى سليماً.',
+      },
+      {
+        title: 'مثال توضيحي بديل: حفظ الخانة الخالية',
+        exampleSituation:
+          'أردنا تدوين العدد اللفظي «ثمانية آلاف وسبعة عشر» بالأرقام.',
+        conceptExplanation:
+          'نسمع الألوف (8) والعشرات والآحاد (17) دون ذكر المئات، لذا يجب وضع 0 في منزلة المئات.',
+        stepByStep: [
+          'من اليسار: 8 في الألوف.',
+          'منزلة المئات خالية فنحفظها بالصفر: 0.',
+          'نكمل العشرات والآحاد (17) فيُكتب العدد 8,017.',
+        ],
+        takeaway: 'الصفر يحافظ على موقع كل رقم في منزلته الصحيحة.',
+      },
+    ]);
+  }
+
+  if (key.includes('tens-bundle') || key.includes('packaging-bundles') || key.includes('bundle-and-compare')) {
+    return pickSafe([
+      {
+        title: 'مثال توضيحي: تجميع حزم العشرات وحفظ الآحاد',
+        exampleSituation:
+          'لدينا 3 علب، في كل علبة 10 أقلام بالضبط ولا يوجد أي قلم مفرد خارج العلب.',
+        conceptExplanation:
+          'كل حزمة من 10 تمثّل وحدة في منزلة العشرات، وإذا لم توجد وحدات مفردة نضع 0 في منزلة الآحاد لحفظ الخانة.',
+        stepByStep: [
+          'نعدّ حزم العشرات: لدينا 3 حزم ← نضع 3 في منزلة العشرات.',
+          'نعدّ الوحدات المفردة خارج الحزم: لا يوجد شيء ← نضع 0 في منزلة الآحاد.',
+          'يُكتب العدد الكلي 30 (وليس 3).',
+        ],
+        takeaway: 'عدد حزم العشرات يُكتب في الخانة الثانية من اليمين، ونضع 0 في الآحاد عند عدم وجود عناصر مفردة.',
+      },
+      {
+        title: 'مثال توضيحي بديل: حزم العشرات في الصناديق',
+        exampleSituation:
+          'رتّب أمين المكتبة 6 رزم من الدفاتر، في كل رزمة 10 دفاتر دون دفاتر مفردة.',
+        conceptExplanation:
+          'العدد 6 يمثّل منزلة العشرات، وخلوّ الآحاد يُحفظ بالصفر (0).',
+        stepByStep: [
+          '6 رزم عشرات تعني 6 في خانة العشرات.',
+          'لا توجد دفاتر مفردة، فنضع 0 في الآحاد فتكون القيمة 60.',
+        ],
+        takeaway: 'تمييز منزلة العشرات عن الآحاد يمنع الخلط بين 6 و 60.',
+      },
+    ]);
+  }
+
+  if (key.includes('place-value') || key.includes('write-and-place') || key.includes('serial-place')) {
+    return pickSafe([
+      {
+        title: 'مثال توضيحي: تحديد القيمة المكانية للرقم حسب موضعه',
+        exampleSituation:
+          'لنفحص العدد 8,341 ونعرف القيمة المكانية للرقم 3 وكذلك للرقم 8.',
+        conceptExplanation:
+          'قيمة الرقم تتحدد بموقعه من اليمين إلى اليسار: الخانة الأولى آحاد، والثانية عشرات، والثالثة مئات، والرابعة آحاد الألوف.',
+        stepByStep: [
+          'نعدّ الخانات من اليمين: 1 (آحاد)، 4 (عشرات = 40)، 3 (مئات = 300)، 8 (ألوف = 8,000).',
+          'الرقم 3 على يمينه خانتان (العشرات والآحاد)، فنستبدلهما بصفرين فتكون قيمته 300.',
+          'الرقم 8 على يمينه ثلاث خانات، فتكون قيمته المكانية 8,000.',
+        ],
+        takeaway: 'عدّ الخانات على يمين الرقم المطلوب وضع مكان كل خانة يمينه صفراً لتحديد قيمته المكانية.',
+      },
+      {
+        title: 'مثال توضيحي بديل: ترتيب المنازل من اليمين',
+        exampleSituation:
+          'في الرقم التسلسلي 29,514 نريد معرفة وزن الرقم 5.',
+        conceptExplanation:
+          'نشغّل العدّ من أقصى اليمين نحو اليسار لتسمية كل منزلة بدقة.',
+        stepByStep: [
+          '4 في الآحاد، 1 في العشرات، 5 في المئات.',
+          'بما أن 5 في الخانة الثالثة من اليمين، قيمته المكانية 500.',
+        ],
+        takeaway: 'الموضع داخل العدد هو الذي يمنح الرقم قيمته الحقيقية.',
+      },
+    ]);
+  }
+
+  if (key.includes('compare') || key.includes('order')) {
+    return pickSafe([
+      {
+        title: 'مثال توضيحي: مقارنة الأعداد دون الانخداع بالرقم 9',
+        exampleSituation:
+          'قارن أولاً بين 995 و 1,020، ثم قارن بين 6,410 و 6,195.',
+        conceptExplanation:
+          'في المقارنة نبدأ بعدّ عدد الخانات أولاً؛ فالأكثر خانات هو الأكبر دائماً. وإذا تساوت الخانات نقارن من اليسار لليمين منزلةً بمنزلة.',
+        stepByStep: [
+          'بين 995 (3 خانات) و 1,020 (4 خانات): 1,020 أكبر مباشرة لأن خاناته أكثر رغم وجود 99 في الأول.',
+          'بين 6,410 و 6,195: كلاهما من 4 خانات ويبدآن بـ 6 في الألوف، فننتقل للمئات: 4 أكبر من 1.',
+          'إذن 6,410 > 6,195 دون الحاجة للنظر إلى العشرات والآحاد.',
+        ],
+        takeaway: 'عدّ الخانات أولاً، ثم قارن من أقصى اليسار (المنزلة الكبرى) نحو اليمين.',
+      },
+      {
+        title: 'مثال توضيحي بديل: الترتيب من اليسار',
+        exampleSituation:
+          'نقارن بين القراءتين 5,820 و 5,799.',
+        conceptExplanation:
+          'تتشابه الألوف (5)، فتحسم منزلة المئات النتيجة مباشرة.',
+        stepByStep: [
+          'عدد الخانات متساوٍ (4 خانات)، والألوف متساوية (5).',
+          'في المئات: 8 أكبر من 7، إذن 5,820 > 5,799.',
+        ],
+        takeaway: 'الخانة الأكبر يساراً تحسم المقارنة قبل العشرات والآحاد.',
+      },
+    ]);
+  }
+
+  if (key === 'round-nearest-10' || key === 'cum-read-and-round10') {
+    return pickSafe([
+      {
+        title: 'مثال توضيحي: التقريب لأقرب عشرة',
+        exampleSituation:
+          'نريد تقريب العدد 34 لأقرب عشرة، والعدد 37 لأقرب عشرة.',
+        conceptExplanation:
+          'عند التقريب لأقرب عشرة، ننظر فقط إلى منزلة الآحاد: إذا كانت أقل من 5 تثبت العشرات وتصبح الآحاد 0، وإذا كانت 5 فأكثر ترتفع العشرات بمقدار 1.',
+        stepByStep: [
+          'في 34: رقم الآحاد هو 4 (أقل من 5) ← تثبت العشرات 3 وتصبح الآحاد 0، فيقرب إلى 30.',
+          'في 37: رقم الآحاد هو 7 (5 فأكثر) ← ترتفع العشرات إلى 4 وتصبح الآحاد 0، فيقرب إلى 40.',
+        ],
+        takeaway: 'للتقريب لأقرب عشرة افحص الآحاد فقط: (0-4 تثبت، 5-9 ترفع).',
+      },
+    ]);
+  }
+
+  if (key === 'cum-max-digits-round') {
+    return pickSafe([
+      {
+        title: 'مثال توضيحي: تكوين أكبر عدد من بطاقات ثم تقريبه',
+        exampleSituation:
+          'من البطاقات الرقمية (3، 8، 2، 5) نريد تكوين أكبر عدد من 4 خانات ثم تقريبه لأقرب ألف.',
+        conceptExplanation:
+          'لتكوين أكبر عدد ممكن نضع الرقم الأكبر في المنزلة الكبرى أقصى اليسار ونتدرّج تنازلياً نحو اليمين، ثم نطبّق قاعدة التقريب لأقرب ألف بفحص خانة المئات.',
+        stepByStep: [
+          'نرتّب البطاقات من الأكبر للأصغر من اليسار لليمين: 8 في الألوف، ثم 5 في المئات، ثم 3 في العشرات، ثم 2 في الآحاد ← 8,532.',
+          'للتقريب لأقرب ألف نفحص منزلة المئات وهي 5 (تساوي 5 فأكثر).',
+          'ترتفع الألوف من 8 إلى 9 وتتحول الخانات الثلاث يميناً إلى أصفار: 9,000.',
+        ],
+        takeaway: 'رتّب الأرقام تنازلياً من اليسار للحصول على أكبر عدد، ثم افحص المئات للتقريب لأقرب ألف.',
+      },
+      {
+        title: 'مثال توضيحي بديل: تكوين العدد والتقريب',
+        exampleSituation:
+          'من البطاقات (1، 6، 3، 4) نكوّن أكبر عدد ممكن ثم نقرّبه لأقرب ألف.',
+        conceptExplanation:
+          'وضع الرقم الأكبر يساراً يعطي 6,431، وبما أن المئات 4 (< 5) يثبت العدد عند 6,000.',
+        stepByStep: [
+          'الترتيب التنازلي من اليسار يعطي 6,431.',
+          'المئات 4 أقل من 5، فيقرب لأقرب ألف إلى 6,000.',
+        ],
+        takeaway: 'الموضع الأعلى قيمة (أقصى اليسار) يستحق دائماً البطاقة الكبرى.',
+      },
+    ]);
+  }
+
+  if (
+    key.includes('round-nearest-1000') ||
+    key.includes('sales-round1000') ||
+    key.includes('write-and-round1000') ||
+    key.includes('odometer-round') ||
+    key.includes('elevation-round-compare')
+  ) {
+    return pickSafe([
+      {
+        title: 'مثال توضيحي: التقريب لأقرب ألف',
+        exampleSituation:
+          'لنقرب العدد 3,480 لأقرب ألف، والعدد 3,620 لأقرب ألف.',
+        conceptExplanation:
+          'عند التقريب لأقرب ألف نحدد منزلة الألوف، ثم ننظر فقط إلى المنزلة التي تسبقها مباشرة يميناً وهي المئات (ونغضّ الطرف عن العشرات والآحاد).',
+        stepByStep: [
+          'في 3,480: الألوف 3 والمئات 4 (أقل من 5)، فتثبت الألوف عند 3 وتتحول الثلاث خانات يميناً إلى أصفار: 3,000.',
+          'في 3,620: الألوف 3 والمئات 6 (5 فأكثر)، فترتفع الألوف إلى 4: الناتج 4,000.',
+        ],
+        takeaway: 'في التقريب لأقرب ألف، المئات وحدها تقرر: أقل من 5 تثبّت الألوف، و5 فأكثر ترفعها.',
+      },
+      {
+        title: 'مثال توضيحي بديل: التقريب لأقرب ألف',
+        exampleSituation:
+          'تقدير العدد 7,510 لأقرب ألف.',
+        conceptExplanation:
+          'الرقم في منزلة المئات هو 5، والقاعدة أن 5 فأكثر ترفع منزلة الألوف.',
+        stepByStep: [
+          'الألوف هي 7، والمئات هي 5 (≥ 5).',
+          'ترتفع الألوف إلى 8 وتصبح المنازل الثلاث يميناً أصفاراً: 8,000.',
+        ],
+        takeaway: 'منتصف الألف (500 فأكثر) يُقرّب دائماً إلى الألف الأعلى.',
+      },
+    ]);
+  }
+
+  // Default Lesson 1 rounding to 100 & combined skills (avoiding core answer if it matches)
+  const avoid700 = ansClean === '700' || ansClean === '800';
+  return pickSafe([
+    avoid700
+      ? {
+          title: 'مثال توضيحي: التقريب لأقرب مئة',
+          exampleSituation:
+            'نريد تقريب العدد 539 لأقرب مئة، والعدد 561 لأقرب مئة.',
+          conceptExplanation:
+            'للتقريب لأقرب مئة، نحدد منزلة المئات ثم نفحص منزلة العشرات المجاورة لها يميناً وحدها دون الالتفات للآحاد.',
+          stepByStep: [
+            'في 539: المئات 5 والعشرات 3 (أقل من 5) ← تثبت المئات فتكون النتيجة 500 (رغم أن الآحاد 9!).',
+            'في 561: المئات 5 والعشرات 6 (5 فأكثر) ← ترتفع المئات فتكون النتيجة 600.',
+          ],
+          takeaway: 'عند التقريب لأقرب مئة افحص خانة العشرات فقط وتجاهل خانة الآحاد.',
+        }
+      : {
+          title: 'مثال توضيحي: التقريب لأقرب مئة',
+          exampleSituation:
+            'نريد تقريب العدد 738 لأقرب مئة، والعدد 762 لأقرب مئة.',
+          conceptExplanation:
+            'للتقريب لأقرب مئة، نحدد منزلة المئات ثم نفحص منزلة العشرات المجاورة لها يميناً وحدها دون الالتفات للآحاد.',
+          stepByStep: [
+            'في 738: المئات 7 والعشرات 3 (أقل من 5) ← تثبت المئات فتكون النتيجة 700 (رغم أن الآحاد 8!).',
+            'في 762: المئات 7 والعشرات 6 (5 فأكثر) ← ترتفع المئات فتكون النتيجة 800.',
+          ],
+          takeaway: 'عند التقريب لأقرب مئة افحص خانة العشرات فقط وتجاهل خانة الآحاد.',
+        },
+    {
+      title: 'مثال توضيحي بديل: قاعدة التقريب لأقرب مئة',
+      exampleSituation:
+        'تقريب العدد 1,429 لأقرب مئة.',
+      conceptExplanation:
+        'تقع المئات في الخانة الثالثة من اليمين (4)، والخانة الفاصلة هي العشرات (2).',
+      stepByStep: [
+        'العشرات 2 أقل من 5 فتثبت المئات عند 4.',
+        'نضع صفرين مكان العشرات والآحاد فيصبح التقريب 1,400.',
+      ],
+      takeaway: 'انظر دائماً للخانة التي على يمين المنزلة المطلوب التقريب إليها مباشرة.',
+    },
+  ]);
+}
+
+export function normalizeAnswerForLookup(rawInput: string): string {
+  const eastern = '۰۱۲۳۴۵۶۷۸۹';
+  const westernDigits = toEnglishDigits(
+    rawInput.replace(/[۰-۹]/g, (d) => String(eastern.indexOf(d)))
+  );
+  return westernDigits.trim();
+}
+
+export function isExerciseAnswerMatch(
+  rawInput: string,
+  lessonId: number,
+  acceptableAnswers: string[]
+): boolean {
+  const normalized = normalizeAnswerForLookup(rawInput);
+  if (!normalized) return false;
+
+  if (isMathAnswerCorrect(normalized, acceptableAnswers)) {
+    return true;
+  }
+
+  // Strip thousands separators (English comma, Arabic comma ،, Arabic thousands separator ٬) and internal spaces
+  const separatorStripped = normalized.replace(/[,\u060C\u066C\s]+/g, '');
+  if (separatorStripped && isMathAnswerCorrect(separatorStripped, acceptableAnswers)) {
+    return true;
+  }
+
+  // For Lesson 1 whole-number answers, also treat dot-separated thousands if e.g. 4.509 wasn't intended as decimal (no decimals in Lesson 1)
+  // Wait: strictly DO NOT treat decimals like 4.5 as 45! Only allow commas/spaces as thousands separators.
+  // For Arabic word answers, normalize alef/ta-marbuta/whitespace
+  const normalizeArabicPhrase = (text: string) =>
+    normalizeAnswerForLookup(text)
+      .replace(/[\u064B-\u065F\u0670]/g, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+
+  const normPhrase = normalizeArabicPhrase(normalized);
+  if (
+    lessonId >= 1 &&
+    normPhrase &&
+    acceptableAnswers.some((ans) => normalizeArabicPhrase(ans) === normPhrase)
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 export function formatCategoryCountLabel(count: number, max: number, useArabicDigits: boolean): string {

@@ -104,6 +104,14 @@ app.post('/api/generate', async (req, res) => {
     exampleTitle,
     exampleScenario,
     numericalCue,
+    attemptOutcome,
+    studentAnswer,
+    correctAnswer,
+    inferredErrorCause,
+    batchCount,
+    forbiddenAnswer,
+    isSimilarVariant,
+    adaptiveNote,
   } = req.body ?? {};
   if (!mode || !lessonTitle) {
     res.status(400).json({ error: 'البيانات المطلوبة غير مكتملة.' });
@@ -118,7 +126,9 @@ app.post('/api/generate', async (req, res) => {
       mode === 'life-business-tech-examples' ||
       mode === 'example-image' ||
       mode === 'graduated-category-exercise' ||
-      mode === 'similar-exercise'
+      mode === 'similar-exercise' ||
+      mode === 'graduated-exercise-batch' ||
+      mode === 'exercise-concept-example'
     ) {
       res.json({ fallback: true, fallbackReason: 'no-api-key' });
       return;
@@ -555,9 +565,32 @@ ${selfContainedRule}
               : `الفئة: "٢. التمارين التراكمية" — اربط مهارة الدرس الحالي بمهارة من الدروس السابقة فقط: "${previousLessonsSummary}".`
             : `الفئة: "٣. التمارين التكاملية" — مسألة حياتية أو هندسية واقعية متعددة الأفكار داخل حدود توصيف الدرس الحالي فقط.`;
 
+      const safeOutcome =
+        attemptOutcome === 'wrong' || attemptOutcome === 'correct' ? attemptOutcome : 'idle';
+      const adaptiveSimilarGuidance =
+        safeOutcome === 'wrong'
+          ? `حالة الطالب: أخطأ الطالب في التمرين السابق (كتب: "${studentAnswer || 'غير محدد'}" بينما الإجابة الصحيحة هي "${correctAnswer || ''}").
+السبب المرجّح للخطأ: "${inferredErrorCause || 'خلط في تطبيق المهارة الأساسية'}".
+المطلوب بدقة:
+- حلّل سبب هذا الخطأ وأنشئ سؤالاً جديداً يختبر نفس المهارة والمفهوم ("${topicTitle || lessonTitle}") ويعالج هذا الخطأ تحديداً لتصحيحه.
+- غيّر الصياغة والسياق وطريقة العرض/التمثيل بالكامل (لا تكتفِ بنسخ نفس القالب مع تبديل الأرقام).
+- ضع في "adaptiveNote" عبارة مختصرة لا تكشف الجواب مثل: "موجّه لمعالجة: ...".`
+          : safeOutcome === 'correct'
+            ? `حالة الطالب: أجاب الطالب إجابة صحيحة عن التمرين السابق.
+المطلوب بدقة:
+- أنشئ سؤالاً مشابهاً يختبر نفس المهارة والمفهوم ("${topicTitle || lessonTitle}") مع رفع مستوى التحدي تدريجياً (مثلاً خانة إضافية أو حفظ خانات بالصفر أو حالة حدّية) دون الخروج عن توصيف الدرس.
+- غيّر الصياغة والسياق وطريقة العرض/التمثيل بالكامل (لا تكتفِ بنسخ نفس القالب مع تبديل الأرقام).
+- ضع في "adaptiveNote" عبارة مختصرة مثل: "تحدٍّ أعلى في المهارة نفسها".`
+            : `حالة الطالب: لم يجرب الحل بعد أو يطلب سؤالاً مشابهاً إضافياً.
+المطلوب بدقة:
+- أنشئ سؤالاً مشابهاً يختبر نفس المهارة والمفهوم ("${topicTitle || lessonTitle}") بصياغة وسياق وطريقة تمثيل مختلفة تماماً عن السؤال السابق (لا تنسخ نفس القالب مع تبديل الأرقام).
+- ضع في "adaptiveNote" عبارة مختصرة مثل: "سؤال مشابه بصياغة وسياق مختلفين".`;
+
       const similarInstruction =
         mode === 'similar-exercise'
-          ? `المطلوب توليد تمرين مشابه للتدريب بنفس المستوى (${targetDifficulty === 'easy' ? 'سهل' : 'متوسط'}) ونفس المفهوم ("${topicTitle || lessonTitle}") وبأرقام وسيناريو مختلفين تماماً عن التمرين السابق: "${sourcePrompt || ''}".`
+          ? `${adaptiveSimilarGuidance}
+السؤال المرجعي الذي يجب ألا تتشابه صياغته أو قالبه أو أرقامه مع السؤال الجديد: "${sourcePrompt || ''}".
+تجنّب أيضاً تكرار أي من الأسئلة التالية:\n${usedPromptsList.length > 0 ? usedPromptsList.map((p, i) => `${i + 1}. ${p}`).join('\n') : 'لا يوجد.'}`
           : `المطلوب توليد تمرين جديد ومختلف تماماً عن التمارين السابقة التالية:\n${usedPromptsList.length > 0 ? usedPromptsList.map((p, i) => `${i + 1}. ${p}`).join('\n') : 'لا يوجد.'}`;
 
       try {
@@ -573,19 +606,21 @@ ${notationHint}
 
 قواعد صارمة للصياغة والدقة:
 1. لا تخترع أي قاعدة غير علمية، وتأكد من صحة الناتج الرياضي 100%.
-2. "options": مصفوفة من 4 خيارات واضحة ومختلفة تماماً تتضمن "displayAnswer" بالضبط مع 3 مشتتات منطقية تعكس الأخطاء الشائعة في الدرس فقط.
-3. "initialHint" (تلميح أولي): إشارة لطيفة لبداية التفكير دون كشف الحل أو الرقم النهائي.
-4. "firstStepHint" (خطوة مساعدة): أول خطوة فعلية في الحل دون إعطاء الناتج النهائي.
-5. "ruleUsed" و "howApplied" (كيف نستخدم المفهوم): شرح واضح ومختصر لتطبيق القاعدة في هذا التمرين.
-6. "steps": خطوات الحل الكاملة والمرتبة.
-7. "whyCorrect" و "whyNeeded" (لماذا نحتاجه): تفسير موجز لماذا النتيجة صحيحة وفائدتها العملية في الواقع.
-8. "mistakeClue": تنبيه واضح ولطيف للخطأ الشائع الذي قد يقع فيه الطالب.`,
+2. يُمنع تماماً كشف الإجابة النهائية أو ذكرها في "prompt" أو "adaptiveNote" أو "initialHint" أو "firstStepHint".
+3. "options": مصفوفة من 4 خيارات واضحة ومختلفة تماماً تتضمن "displayAnswer" بالضبط مع 3 مشتتات منطقية تعكس الأخطاء الشائعة في الدرس فقط.
+4. "initialHint" (تلميح أولي): إشارة لطيفة لبداية التفكير دون كشف الحل أو الرقم النهائي.
+5. "firstStepHint" (خطوة مساعدة): أول خطوة فعلية في الحل دون إعطاء الناتج النهائي.
+6. "ruleUsed" و "howApplied" (كيف نستخدم المفهوم): شرح واضح ومختصر لتطبيق القاعدة في هذا التمرين.
+7. "steps": خطوات الحل الكاملة والمرتبة.
+8. "whyCorrect" و "whyNeeded" (لماذا نحتاجه): تفسير موجز لماذا النتيجة صحيحة وفائدتها العملية في الواقع.
+9. "mistakeClue": تنبيه واضح ولطيف للخطأ الشائع الذي قد يقع فيه الطالب أو سبب خطأ الطالب الحالي.`,
           config: {
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
               properties: {
                 topicTitle: { type: Type.STRING, description: 'اسم المهارة أو الموضوع داخل الدرس' },
+                adaptiveNote: { type: Type.STRING, description: 'وسم قصير يصف التوجّه التعليمي للسؤال دون كشف الإجابة' },
                 prompt: { type: Type.STRING, description: 'نص المسألة بوضوح (مثل: أوجد... / قرّب... / اكتب...)' },
                 displayAnswer: { type: Type.STRING, description: 'الإجابة النهائية الدقيقة والمختصرة' },
                 options: {
@@ -656,6 +691,221 @@ ${notationHint}
         res.json({ item: parsed });
       } catch (exerciseAiErr) {
         console.warn('Exercise generation fallback:', exerciseAiErr);
+        res.json({ fallback: true });
+      }
+      return;
+    }
+
+    if (mode === 'graduated-exercise-batch') {
+      const numericLessonId = Number(lessonId) || 1;
+      const targetBatchCount = Math.min(4, Math.max(2, Number(batchCount) || 3));
+      const usedPromptsList = Array.isArray(existingPrompts)
+        ? existingPrompts
+            .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+            .slice(-20)
+        : [];
+
+      const lesson1StrictRule =
+        numericLessonId === 1
+          ? `قاعدة حاسمة للدرس الأول: يُمنع تماماً وبشكل مطلق استخدام أي عملية حسابية (لا جمع + ولا طرح - ولا ضرب × ولا قسمة ÷ ولا كسور ولا أعداد عشرية ولا أعداد سالبة ولا جبر ولا نسب مئوية).
+المسموح فقط: معنى العدد والكمية (الأرقام 0-9، الصفر للخانة الخالية، حزم العشرات)، العد والمقارنة والترتيب، القيمة المكانية، قراءة الأعداد وكتابتها، والتقريب (لأقرب عشرة أو مئة أو ألف).
+احرص على أن تكون كل إجابة عدداً صحيحاً موجباً أو 0 (بدون رموز < أو > في الإجابة).`
+          : `التزم حرفياً بتوصيف الدرس الحالي والدروس السابقة فقط: "${previousLessonsSummary || 'لا توجد دروس سابقة.'}". يُمنع تماماً إدخال أي عملية أو مفهوم من دروس مستقبلية لم تُدرس بعد.`;
+
+      try {
+        const aiPromise = ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: `أنت معلم رياضيات جامعي تصمم حزمة من ${targetBatchCount} تمارين متدرجة ومتنوعة باللغة العربية الفصحى المبسطة.
+الدرس (${numericLessonId}): "${lessonTitle}"
+التوصيف المسموح فقط: "${syllabusScope || ''}"
+${lesson1StrictRule}
+${notationHint}
+
+وزّع الحزمة بحيث يغطي التمرين الأول التطبيق المباشر (graduated)، والثاني الربط التراكمي (cumulative)، والثالث مسألة تطبيقية تكاملية من الواقع (integrative).
+لا تكرر أياً من الأسئلة التالية ولا تصغ نفس قوالبها:
+${usedPromptsList.length > 0 ? usedPromptsList.map((p, i) => `${i + 1}. ${p}`).join('\n') : 'لا يوجد.'}
+
+قواعد صارمة:
+- يُمنع كشف الإجابة النهائية في "prompt" أو "initialHint" أو "firstStepHint".
+- تأكد من صحة الحل الرياضي 100% وتقديم "steps" و"howApplied" و"whyNeeded" و"mistakeClue".`,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  category: { type: Type.STRING, description: 'graduated أو cumulative أو integrative' },
+                  difficulty: { type: Type.STRING, description: 'easy أو medium' },
+                  topicTitle: { type: Type.STRING },
+                  prompt: { type: Type.STRING },
+                  displayAnswer: { type: Type.STRING },
+                  options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  acceptableAnswers: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  initialHint: { type: Type.STRING },
+                  firstStepHint: { type: Type.STRING },
+                  ruleUsed: { type: Type.STRING },
+                  howApplied: { type: Type.STRING },
+                  steps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  whyCorrect: { type: Type.STRING },
+                  whyNeeded: { type: Type.STRING },
+                  mistakeClue: { type: Type.STRING },
+                },
+                required: [
+                  'category',
+                  'difficulty',
+                  'topicTitle',
+                  'prompt',
+                  'displayAnswer',
+                  'options',
+                  'acceptableAnswers',
+                  'initialHint',
+                  'firstStepHint',
+                  'ruleUsed',
+                  'howApplied',
+                  'steps',
+                  'whyCorrect',
+                  'whyNeeded',
+                  'mistakeClue',
+                ],
+              },
+            },
+          },
+        });
+
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('BATCH_AI_TIMEOUT')), 5500)
+        );
+        const response = await Promise.race([aiPromise, timeoutPromise]);
+
+        const rawText = (response.text ?? '[]')
+          .trim()
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/```\s*$/i, '')
+          .trim();
+        const parsed = JSON.parse(rawText);
+        if (!Array.isArray(parsed)) {
+          res.json({ fallback: true });
+          return;
+        }
+        const safeItems = parsed.filter((item) => {
+          if (numericLessonId !== 1) return true;
+          const joined = JSON.stringify(item);
+          return !(
+            /[+×÷*/%^−]/.test(joined) ||
+            /(?:\d\s*-\s*\d|"\s*-\s*\d)/.test(joined) ||
+            /(اجمع|اطرح|اضرب|اقسم|ناتج الجمع|ناتج الطرح|ناتج الضرب|القسمة|كسر عشري|فواصل عشري|معادلة جبرية|جذر تربيعي|الأسس|نسبة مئوية|عدد سالب)/.test(joined)
+          );
+        });
+        if (safeItems.length === 0) {
+          res.json({ fallback: true });
+          return;
+        }
+        res.json({ items: safeItems });
+      } catch (batchErr) {
+        console.warn('Batch exercise generation fallback:', batchErr);
+        res.json({ fallback: true });
+      }
+      return;
+    }
+
+    if (mode === 'exercise-concept-example') {
+      const numericLessonId = Number(lessonId) || 1;
+      const lesson1StrictRule =
+        numericLessonId === 1
+          ? `قاعدة حاسمة للدرس الأول: يُمنع تماماً وبشكل مطلق استخدام أي عملية حسابية (لا جمع + ولا طرح - ولا ضرب × ولا قسمة ÷ ولا كسور ولا أعداد عشرية ولا أعداد سالبة ولا جبر ولا نسب مئوية).
+المسموح فقط: معنى العدد والكمية (الأرقام 0-9، الصفر للخانة الخالية، حزم العشرات)، العد والمقارنة والترتيب، القيمة المكانية، قراءة الأعداد وكتابتها، والتقريب (لأقرب عشرة أو مئة أو ألف).`
+          : `التزم حرفياً بتوصيف الدرس الحالي والدروس السابقة فقط: "${previousLessonsSummary || 'لا توجد دروس سابقة.'}". يُمنع تماماً إدخال أي عملية أو مفهوم من دروس مستقبلية لم تُدرس بعد.`;
+
+      const similarSimplificationRule = isSimilarVariant
+        ? `ملاحظة مهمة: الطالب يتصفّح الآن «سؤالاً مشابهاً» (${adaptiveNote || 'بصياغة وسياق جديدين'}). اجعل المثال التوضيحي أبسط وأصغر أرقاماً وأقرب للحياة اليومية من السؤال المشابه نفسه، واشرح ببساطة لماذا تنجح هذه الفكرة قبل أن يعود الطالب لحل سؤاله المشابه.`
+        : '';
+
+      try {
+        const aiPromise = ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: `أنت معلم رياضيات جامعي تشرح للطالب فكرة التمرين ومهارته عبر مثال توضيحي مختلف تماماً دون حل تمرين الطالب.
+الدرس (${numericLessonId}): "${lessonTitle}"
+التوصيف المسموح فقط: "${syllabusScope || ''}"
+المهارة المطلوب توضيحها: "${topicTitle || lessonTitle}"
+${similarSimplificationRule}
+${lesson1StrictRule}
+${notationHint}
+
+قواعد صارمة لا يجوز مخالفتها:
+1. ابتكر مثالاً توضيحياً قصيراً وبسيطاً بأرقام وسيناريو مختلفين تماماً عن تمرين الطالب الحالي ("${sourcePrompt || ''}").
+2. يُمنع تماماً ذكر تمرين الطالب أو حله أو الإشارة إلى إجابته ("${forbiddenAnswer || ''}") بأي شكل.
+3. التزم بالحقائق الرياضية الدقيقة وتوصيف الدرس فقط دون أي تخمين أو معلومات خارج المنهج.`,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING, description: 'عنوان قصير للمثال التوضيحي' },
+                exampleSituation: {
+                  type: Type.STRING,
+                  description: 'مثال مختلف تماماً بأرقام جديدة يوضح المفهوم نفسه',
+                },
+                conceptExplanation: {
+                  type: Type.STRING,
+                  description: 'شرح القاعدة أو الفكرة الكامنة خلف هذا التمرين',
+                },
+                stepByStep: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: 'خطوات تطبيق الفكرة على المثال التوضيحي الجديد (2 إلى 3 خطوات)',
+                },
+                takeaway: {
+                  type: Type.STRING,
+                  description: 'خلاصة قصيرة تساعد الطالب على حل تمرينه بنفسه دون كشف جوابه',
+                },
+              },
+              required: ['title', 'exampleSituation', 'conceptExplanation', 'stepByStep', 'takeaway'],
+            },
+          },
+        });
+
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('EXAMPLE_AI_TIMEOUT')), 4500)
+        );
+        const response = await Promise.race([aiPromise, timeoutPromise]);
+
+        const rawText = (response.text ?? '{}')
+          .trim()
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/```\s*$/i, '')
+          .trim();
+        const parsed = JSON.parse(rawText) as Record<string, unknown>;
+        const joined = JSON.stringify(parsed);
+
+        if (numericLessonId === 1) {
+          if (
+            /[+×÷*/%^−]/.test(joined) ||
+            /(?:\d\s*-\s*\d|"\s*-\s*\d)/.test(joined) ||
+            /(اجمع|اطرح|اضرب|اقسم|ناتج الجمع|ناتج الطرح|ناتج الضرب|القسمة|كسر عشري|فواصل عشري|معادلة جبرية|جذر تربيعي|الأسس|نسبة مئوية|عدد سالب)/.test(
+              joined
+            )
+          ) {
+            res.json({ fallback: true });
+            return;
+          }
+        }
+
+        const cleanForbidden = toWesternDigits(String(forbiddenAnswer || '')).replace(/[,،\s]+/g, '');
+        if (cleanForbidden.length >= 2 && cleanForbidden !== '10') {
+          const normJoined = toWesternDigits(joined).replace(/[,،]+/g, '');
+          const escaped = cleanForbidden.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (new RegExp(`(^|\\D)${escaped}(\\D|$)`).test(normJoined)) {
+            res.json({ fallback: true });
+            return;
+          }
+        }
+
+        res.json({ item: parsed });
+      } catch (exampleErr) {
+        console.warn('Exercise concept example fallback:', exampleErr);
         res.json({ fallback: true });
       }
       return;

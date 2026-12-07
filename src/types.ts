@@ -153,6 +153,16 @@ export interface SmartExerciseItem {
   specificMistakes?: { wrongValues: string[]; clue: string }[];
   isCore?: boolean;
   isSimilarVariant?: boolean;
+  adaptiveNote?: string;
+  parentExerciseId?: string;
+}
+
+export interface IllustrativeConceptExample {
+  title: string;
+  exampleSituation: string;
+  conceptExplanation: string;
+  stepByStep: string[];
+  takeaway: string;
 }
 
 export interface ApplicationItem {
