@@ -10,6 +10,7 @@ import {
   loadQuickTestSession,
   updateQuickTestProgress,
 } from './utils/quickTestTimer';
+import { preloadMajorExamplesForLesson } from './utils/majorExamplesCache';
 import {
   applyPopStateToStack,
   areRoutesEquivalent,
@@ -555,6 +556,12 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [state]);
+
+  useEffect(() => {
+    if (state.user?.major && ALL_LESSONS[0]) {
+      preloadMajorExamplesForLesson(ALL_LESSONS[0], state.user.major, state.user.notation);
+    }
+  }, [state.user?.major, state.user?.notation]);
 
   useEffect(() => {
     try {

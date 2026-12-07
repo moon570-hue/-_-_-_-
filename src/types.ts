@@ -126,21 +126,27 @@ export interface ExerciseItem {
 
 export type ExerciseCategory = 'graduated' | 'cumulative' | 'integrative';
 
+export type ExerciseStageId = 'foundational' | 'intermediate' | 'cumulative' | 'integrative';
+
 export type ExerciseDifficulty = 'easy' | 'medium';
 
 export interface SmartExerciseItem {
   id: string;
   category: ExerciseCategory;
+  stage?: ExerciseStageId;
   difficulty: ExerciseDifficulty;
   topicTitle: string;
   conceptKey: string;
   prompt: string;
+  options?: string[];
   acceptableAnswers: string[];
   displayAnswer: string;
   inputHint?: string;
   initialHint: string;
   firstStepHint: string;
   ruleUsed: string;
+  howApplied?: string;
+  whyNeeded?: string;
   steps: string[];
   whyCorrect: string;
   mistakeClue: string;

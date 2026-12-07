@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { LESSONS_PART_1 } from './lessonsPart1';
 import {
   CORE_EXERCISES_PER_CATEGORY,
+  CORE_STAGE_CONFIG,
   generateParametricSimilarExercise,
+  getCoreTenExercisesForLesson,
   getInitialExercisesForLesson,
   INITIAL_EXERCISES_COUNT,
   isExerciseSafeForLesson,
@@ -17,15 +19,45 @@ import {
 } from './lesson1GraduatedExercises';
 import { isMathAnswerCorrect } from '../utils/notation';
 
-test('Lesson 1 curated exercise banks have 3 core items per category (9 total) and 10 per bank with zero arithmetic operations', () => {
+test('Lesson 1 core exercises follow 3+3+2+2 (10 total) with safe options and guidance', () => {
   const lesson1 = LESSONS_PART_1[0];
   assert.equal(lesson1.id, 1);
 
   assert.equal(CORE_EXERCISES_PER_CATEGORY, 3);
   assert.equal(INITIAL_EXERCISES_COUNT, 3);
-  assert.equal(TOTAL_CORE_EXERCISES, 9);
-  assert.equal(REQUIRED_EXERCISES_TO_UNLOCK, 9);
+  assert.equal(TOTAL_CORE_EXERCISES, 10);
+  assert.equal(REQUIRED_EXERCISES_TO_UNLOCK, 10);
   assert.equal(MAX_EXTRA_EXERCISES_PER_CATEGORY, 10);
+  assert.deepEqual(
+    CORE_STAGE_CONFIG.map((s) => s.count),
+    [3, 3, 2, 2]
+  );
+
+  const coreTen = getCoreTenExercisesForLesson(lesson1);
+  assert.equal(coreTen.length, 10);
+  assert.ok(coreTen.every((ex) => ex.isCore === true));
+  assert.deepEqual(
+    coreTen.map((ex) => ex.stage),
+    [
+      'foundational',
+      'foundational',
+      'foundational',
+      'intermediate',
+      'intermediate',
+      'intermediate',
+      'cumulative',
+      'cumulative',
+      'integrative',
+      'integrative',
+    ]
+  );
+  for (const ex of coreTen) {
+    assert.equal(isExerciseSafeForLesson(1, ex), true, `Expected safe core exercise: ${ex.id}`);
+    assert.ok(Array.isArray(ex.options) && ex.options.length === 4, `Expected 4 options on ${ex.id}`);
+    assert.ok(ex.options.includes(ex.displayAnswer), `Expected displayAnswer in options for ${ex.id}`);
+    assert.ok((ex.howApplied ?? '').trim().length > 0);
+    assert.ok((ex.whyNeeded ?? '').trim().length > 0);
+  }
 
   for (const cat of ['graduated', 'cumulative', 'integrative'] as const) {
     const coreList = getInitialExercisesForLesson(lesson1, cat);

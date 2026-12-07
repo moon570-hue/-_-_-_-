@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 dotenv.config();
 
@@ -83,6 +83,7 @@ app.post('/api/generate', async (req, res) => {
     lessonId,
     lessonTitle,
     major,
+    preferredCategory,
     notation,
     topicTitle,
     blockTitle,
@@ -95,6 +96,8 @@ app.post('/api/generate', async (req, res) => {
     previousExplanations,
     attemptNumber,
     existingTitles,
+    existingScenarios,
+    existingNumbers,
     existingPrompts,
     sourcePrompt,
     requestedCount,
@@ -117,7 +120,7 @@ app.post('/api/generate', async (req, res) => {
       mode === 'graduated-category-exercise' ||
       mode === 'similar-exercise'
     ) {
-      res.json({ fallback: true });
+      res.json({ fallback: true, fallbackReason: 'no-api-key' });
       return;
     }
     res.status(503).json({
@@ -148,6 +151,48 @@ app.post('/api/generate', async (req, res) => {
       summary: { type: Type.STRING, description: 'سطر توضيحي قصير يربط الرسم بالمثال' },
     },
     required: ['kind', 'leftLabel', 'rightLabel', 'centerSymbol', 'summary'],
+  };
+
+  const toWesternDigits = (input: string) =>
+    input
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+
+  const normalizeTitleKey = (input: string) =>
+    toWesternDigits(input)
+      .replace(/[\u064B-\u065F\u0670]/g, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+
+  const extractSigNums = (input: string) => {
+    const western = toWesternDigits(input).replace(/(\d)[,،](?=\d{3}\b)/g, '$1');
+    const matches = western.match(/\d+/g) ?? [];
+    return Array.from(new Set(matches.filter((n) => n !== '0' && n !== '1' && n !== '10'))).sort();
+  };
+
+  const hasDuplicateTitleOrNumbers = (
+    items: unknown[],
+    bannedTitleKeys: Set<string>,
+    bannedNumberSet: Set<string>
+  ) => {
+    for (const raw of items) {
+      if (!raw || typeof raw !== 'object') return true;
+      const obj = raw as Record<string, unknown>;
+      const title = typeof obj.title === 'string' ? obj.title : '';
+      const scenario = typeof obj.scenario === 'string' ? obj.scenario : '';
+      const cue = typeof obj.numericalCue === 'string' ? obj.numericalCue : '';
+      if (!title.trim() || !scenario.trim() || !cue.trim()) return true;
+      if (bannedTitleKeys.has(normalizeTitleKey(title))) return true;
+      const itemNums = extractSigNums(`${title} ${cue} ${scenario}`);
+      if (itemNums.length > 0 && itemNums.every((n) => bannedNumberSet.has(n))) {
+        return true;
+      }
+    }
+    return false;
   };
 
   try {
@@ -196,24 +241,37 @@ ${priorList.length > 0 ? priorList.map((t, i) => `${i + 1}. ${t}`).join('\n') : 
     }
 
     if (mode === 'major-examples') {
+      const numericLessonId = Number(lessonId) || 1;
       const count = Math.max(1, Math.min(3, Number(requestedCount) || 3));
       const usedTitles = Array.isArray(existingTitles)
-        ? existingTitles.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).slice(-20)
+        ? existingTitles.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).slice(-40)
         : [];
+      const usedScenarios = Array.isArray(existingScenarios)
+        ? existingScenarios.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(-30)
+        : [];
+      const usedNumbers = Array.isArray(existingNumbers)
+        ? existingNumbers.filter((n): n is string => typeof n === 'string' && n.trim().length > 0).slice(-50)
+        : [];
+
       const response = await generateWithRetry(ai, {
         model: 'gemini-4-hydrogen',
         contents: `أنت معلم رياضيات جامعي تصمم أمثلة تطبيقية واقعية ودقيقة لطلاب السنة الأولى.
 الدرس: "${lessonTitle}"
 التوصيف المسموح فقط: "${syllabusScope || 'معنى العدد والكمية، العد والمقارنة والترتيب، القيمة المكانية، قراءة الأعداد وكتابتها، التقريب'}"
 تخصص الطالب: "${major || 'الهندسة والتقنية'}"
-المطلوب: توليد ${count} أمثلة جديدة ومختلفة داخل تخصص "${major || 'الهندسة والتقنية'}".
+المطلوب: توليد ${count} أمثلة جديدة ومختلفة تماماً داخل تخصص "${major || 'الهندسة والتقنية'}".
 ${notationHint}
 
 قواعد صارمة:
-1. التزم حرفياً بتوصيف الدرس المذكور فقط: أعداد صحيحة موجبة وصفر، كمية وحزم عشرات، مقارنة (>, <, =)، قيمة مكانية، قراءة وكتابة، وتقريب (≈). يُمنع تماماً ذكر الضرب أو القسمة أو الكسور أو الفواصل العشرية أو المعادلات الجبرية.
+1. التزم حرفياً بتوصيف الدرس المذكور فقط: أعداد صحيحة موجبة وصفر، كمية وحزم عشرات، مقارنة (>, <, =)، قيمة مكانية، قراءة وكتابة، وتقريب (≈). يُمنع تماماً ذكر الضرب أو القسمة أو الجمع أو الطرح أو الكسور أو الفواصل العشرية أو المعادلات الجبرية.
 2. لا تكرر القصص التاريخية ولا تخترع أرقاماً أو حقائق غير واقعية في التخصص.
-3. لا تكرر أي عنوان من العناوين السابقة:
-${usedTitles.length > 0 ? usedTitles.map((t, i) => `${i + 1}. ${t}`).join('\n') : 'لا يوجد.'}`,
+3. قاعدة عدم التكرار الصارمة (ممنوع التكرار أو إعادة الصياغة):
+   - يُمنع تكرار أو إعادة صياغة أي عنوان من العناوين السابقة:
+${usedTitles.length > 0 ? usedTitles.map((t, i) => `     ${i + 1}. ${t}`).join('\n') : '     لا يوجد.'}
+   - يُمنع تكرار أو إعادة صياغة أي سيناريو أو موقف من المواقف السابقة (ابتكر سياقاً وأدوات مختلفة تماماً):
+${usedScenarios.length > 0 ? usedScenarios.map((s, i) => `     ${i + 1}. ${s}`).join('\n') : '     لا يوجد.'}
+   - يُمنع إعادة استخدام أي من الأرقام التالية — استخدم أرقاماً جديدة ومختلفة كلياً:
+     ${usedNumbers.length > 0 ? usedNumbers.join('، ') : 'لا يوجد.'}`,
         config: {
           responseMimeType: 'application/json',
           responseSchema: {
@@ -225,12 +283,12 @@ ${usedTitles.length > 0 ? usedTitles.map((t, i) => `${i + 1}. ${t}`).join('\n') 
                   type: Type.STRING,
                   description: 'أحد موضوعات الدرس فقط: معنى العدد والكمية / المقارنة والترتيب / القيمة المكانية / قراءة الأعداد وكتابتها / التقريب',
                 },
-                title: { type: Type.STRING, description: 'عنوان واضح وعملي للمثال في التخصص' },
-                scenario: { type: Type.STRING, description: 'الموقف الواقعي مع الأرقام بوضوح' },
+                title: { type: Type.STRING, description: 'عنوان واضح وجديد كلياً للمثال في التخصص' },
+                scenario: { type: Type.STRING, description: 'الموقف الواقعي الجديد مع أرقام جديدة بوضوح' },
                 situationText: { type: Type.STRING, description: 'الموقف: وصف واضح للسيناريو والأرقام المحددة' },
                 howApplied: { type: Type.STRING, description: 'كيف نستخدم المفهوم: شرح تطبيق مفهوم الدرس في هذا الموقف' },
                 whyNeeded: { type: Type.STRING, description: 'لماذا نحتاجه: الفائدة العملية الدقيقة في الواقع' },
-                numericalCue: { type: Type.STRING, description: 'خلاصة رقمية واضحة مثل 4,509 > 4,095 أو 2,480 ≈ 2,500' },
+                numericalCue: { type: Type.STRING, description: 'خلاصة رقمية واضحة بأرقام جديدة مثل 4,509 > 4,095 أو 2,480 ≈ 2,500' },
                 visual: visualSchema,
               },
               required: ['topicBadge', 'title', 'scenario', 'situationText', 'howApplied', 'whyNeeded', 'numericalCue', 'visual'],
@@ -239,28 +297,68 @@ ${usedTitles.length > 0 ? usedTitles.map((t, i) => `${i + 1}. ${t}`).join('\n') 
         },
       });
       const items = JSON.parse((response.text ?? '[]').trim());
+      if (!Array.isArray(items) || items.length === 0) {
+        res.json({ fallback: true });
+        return;
+      }
+      if (numericLessonId === 1) {
+        const joined = JSON.stringify(items);
+        if (/[+×÷*/%^−]/.test(joined) || /(?:\d\s*-\s*\d)/.test(joined)) {
+          res.json({ fallback: true });
+          return;
+        }
+      }
+      const bannedTitles = new Set(usedTitles.map(normalizeTitleKey));
+      const bannedNums = new Set(usedNumbers.flatMap(extractSigNums));
+      if (hasDuplicateTitleOrNumbers(items, bannedTitles, bannedNums)) {
+        res.json({ fallback: true });
+        return;
+      }
       res.json({ items });
       return;
     }
 
     if (mode === 'life-business-tech-examples') {
+      const numericLessonId = Number(lessonId) || 1;
       const count = Math.max(1, Math.min(5, Number(requestedCount) || 5));
       const usedTitles = Array.isArray(existingTitles)
-        ? existingTitles.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).slice(-25)
+        ? existingTitles.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).slice(-40)
         : [];
+      const usedScenarios = Array.isArray(existingScenarios)
+        ? existingScenarios.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(-30)
+        : [];
+      const usedNumbers = Array.isArray(existingNumbers)
+        ? existingNumbers.filter((n): n is string => typeof n === 'string' && n.trim().length > 0).slice(-50)
+        : [];
+      const allowedPreferred =
+        preferredCategory === 'الحياة اليومية' ||
+        preferredCategory === 'الأعمال والتجارة' ||
+        preferredCategory === 'التكنولوجيا'
+          ? preferredCategory
+          : null;
+      const categoryPromptLine = allowedPreferred
+        ? `المجال المطلوب حصراً: "${allowedPreferred}". يجب أن يكون المثال داخل مجال "${allowedPreferred}" فقط دون غيره.`
+        : `المطلوب: توليد ${count} أمثلة جديدة متنوعة موزعة بين المجالات الثلاثة (الحياة اليومية، الأعمال والتجارة، التكنولوجيا).`;
+
       const response = await generateWithRetry(ai, {
         model: 'gemini-4-hydrogen',
         contents: `أنت مصمم أمثلة تعليمية واقعية تربط الرياضيات الأساسية بالحياة اليومية والأعمال والتكنولوجيا.
 الدرس: "${lessonTitle}"
 التوصيف المسموح فقط: "${syllabusScope || 'معنى العدد والكمية، العد والمقارنة والترتيب، القيمة المكانية، قراءة الأعداد وكتابتها، التقريب'}"
-المطلوب: توليد ${count} أمثلة جديدة متنوعة موزعة بين المجالات الثلاثة (الحياة اليومية، الأعمال والتجارة، التكنولوجيا).
+${categoryPromptLine}
+المطلوب: توليد ${count} مثالاً جديداً ومختلفاً كلياً.
 ${notationHint}
 
 قواعد صارمة:
-1. التزم حرفياً بتوصيف الدرس المذكور فقط (أعداد صحيحة وصفر، مقارنة وترتيب، قيمة مكانية، قراءة وكتابة، تقريب). ممنوع تماماً الضرب أو القسمة أو الكسور أو الفواصل العشرية أو الجبر.
-2. اجعل الأمثلة واقعية تماماً وملموسة في الحياة اليومية والأعمال والتكنولوجيا.
-3. لا تكرر أي عنوان من العناوين السابقة:
-${usedTitles.length > 0 ? usedTitles.map((t, i) => `${i + 1}. ${t}`).join('\n') : 'لا يوجد.'}`,
+1. التزم حرفياً بتوصيف الدرس المذكور فقط (أعداد صحيحة وصفر، مقارنة وترتيب، قيمة مكانية، قراءة وكتابة، تقريب). ممنوع تماماً الجمع أو الطرح أو الضرب أو القسمة أو الكسور أو الفواصل العشرية أو الجبر.
+2. اجعل الأمثلة واقعية تماماً وملموسة ومتوافقة 100% مع المجال المطلوب.
+3. قاعدة عدم التكرار الصارمة (ممنوع التكرار أو إعادة الصياغة):
+   - يُمنع تكرار أو إعادة صياغة أي عنوان من العناوين السابقة:
+${usedTitles.length > 0 ? usedTitles.map((t, i) => `     ${i + 1}. ${t}`).join('\n') : '     لا يوجد.'}
+   - يُمنع تكرار أو إعادة صياغة أي سيناريو أو موقف من المواقف السابقة (ابتكر سياقاً وموضوعاً جديداً تماماً):
+${usedScenarios.length > 0 ? usedScenarios.map((s, i) => `     ${i + 1}. ${s}`).join('\n') : '     لا يوجد.'}
+   - يُمنع إعادة استخدام أي من الأرقام التالية — استخدم أرقاماً جديدة ومختلفة كلياً:
+     ${usedNumbers.length > 0 ? usedNumbers.join('، ') : 'لا يوجد.'}`,
         config: {
           responseMimeType: 'application/json',
           responseSchema: {
@@ -270,18 +368,18 @@ ${usedTitles.length > 0 ? usedTitles.map((t, i) => `${i + 1}. ${t}`).join('\n') 
               properties: {
                 category: {
                   type: Type.STRING,
-                  description: 'الحياة اليومية أو الأعمال والتجارة أو التكنولوجيا',
+                  description: allowedPreferred || 'الحياة اليومية أو الأعمال والتجارة أو التكنولوجيا',
                 },
                 topicBadge: {
                   type: Type.STRING,
                   description: 'موضوع الدرس المرتبط: معنى العدد والكمية / المقارنة والترتيب / القيمة المكانية / قراءة الأعداد وكتابتها / التقريب',
                 },
-                title: { type: Type.STRING, description: 'عنوان واضح للمثال' },
-                scenario: { type: Type.STRING, description: 'الموقف الواقعي مع الأرقام بوضوح' },
+                title: { type: Type.STRING, description: 'عنوان واضح وجديد كلياً للمثال' },
+                scenario: { type: Type.STRING, description: 'الموقف الواقعي الجديد مع أرقام جديدة بوضوح' },
                 situationText: { type: Type.STRING, description: 'الموقف: وصف واضح للسيناريو والأرقام المحددة' },
                 howApplied: { type: Type.STRING, description: 'كيف نستخدم المفهوم: شرح تطبيق مفهوم الدرس في هذا الموقف' },
                 whyNeeded: { type: Type.STRING, description: 'لماذا نحتاجه: الفائدة العملية الدقيقة في الواقع' },
-                numericalCue: { type: Type.STRING, description: 'خلاصة رقمية واضحة بدون عمليات غير مدروسة' },
+                numericalCue: { type: Type.STRING, description: 'خلاصة رقمية واضحة بأرقام جديدة بدون عمليات غير مدروسة' },
                 visual: visualSchema,
               },
               required: ['category', 'topicBadge', 'title', 'scenario', 'situationText', 'howApplied', 'whyNeeded', 'numericalCue', 'visual'],
@@ -290,29 +388,64 @@ ${usedTitles.length > 0 ? usedTitles.map((t, i) => `${i + 1}. ${t}`).join('\n') 
         },
       });
       const items = JSON.parse((response.text ?? '[]').trim());
+      if (!Array.isArray(items) || items.length === 0) {
+        res.json({ fallback: true });
+        return;
+      }
+      if (numericLessonId === 1) {
+        const joined = JSON.stringify(items);
+        if (/[+×÷*/%^−]/.test(joined) || /(?:\d\s*-\s*\d)/.test(joined)) {
+          res.json({ fallback: true });
+          return;
+        }
+      }
+      const bannedTitles = new Set(usedTitles.map(normalizeTitleKey));
+      const bannedNums = new Set(usedNumbers.flatMap(extractSigNums));
+      if (hasDuplicateTitleOrNumbers(items, bannedTitles, bannedNums)) {
+        res.json({ fallback: true });
+        return;
+      }
       res.json({ items });
       return;
     }
 
     if (mode === 'example-image') {
       const domainLabel = major || 'الحياة اليومية والأعمال';
-      const promptText = `Candid, natural, photorealistic documentary photograph (4:3 aspect ratio) capturing this real-world scene:
+      let literalScenePrompt = `Candid, natural, photorealistic documentary photograph (16:9) depicting ONLY the exact physical setting and objects described here: Title: "${exampleTitle || lessonTitle}". Scenario: "${exampleScenario || syllabusScope || ''}". Domain: ${domainLabel}.`;
+      try {
+        const sceneTranslation = await generateWithRetry(ai, {
+          model: 'gemini-4-hydrogen',
+          contents: `Convert this Arabic educational example into a literal, concrete 2-sentence English visual photograph description for an image generator.
 Domain: ${domainLabel}
 Title: ${exampleTitle || lessonTitle}
 Scenario: ${exampleScenario || syllabusScope || ''}
-Key context: ${numericalCue || ''}
-Visual style rules:
-- Authentic, bright natural daylight or realistic workplace lighting, real human subject in context (for example a field engineer with clipboard at a construction yard, technician in lab, manager in warehouse, or everyday scene).
-- No floating UI overlays, no cartoonish vectors, and no distorted text or unlearned mathematical formulas.`;
+
+Rules:
+- Describe ONLY the exact physical objects, location, and natural human action explicitly implied by the Title and Scenario (for example, if it mentions eggs or cartons in a kitchen, describe open egg cartons and eggs on a wooden home kitchen counter—never invent unrelated outdoor paths, offices, or laboratories).
+- Specify bright natural documentary lighting and realistic textures.
+- Explicitly forbid floating text, numbers, UI overlays, charts, or watermarks.
+- Output ONLY the 2-sentence English visual description.`,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
+        });
+        const translated = (sceneTranslation.text ?? '').trim();
+        if (translated.length > 20) {
+          literalScenePrompt = `${translated} Realistic documentary photography, natural lighting, no text overlays, no watermarks, no UI graphics.`;
+        }
+      } catch {
+        // Proceed with the direct scene prompt
+      }
+
       try {
         const imgResponse = await generateWithRetry(ai, {
           model: 'gemini-3.1-flash-lite-image',
           contents: {
-            parts: [{ text: promptText }],
+            parts: [{ text: literalScenePrompt }],
           },
           config: {
             imageConfig: {
-              aspectRatio: '4:3',
+              aspectRatio: '16:9',
             },
           },
         });
@@ -440,12 +573,13 @@ ${notationHint}
 
 قواعد صارمة للصياغة والدقة:
 1. لا تخترع أي قاعدة غير علمية، وتأكد من صحة الناتج الرياضي 100%.
-2. "initialHint" (تلميح أولي): إشارة لطيفة لبداية التفكير دون كشف الحل أو الرقم النهائي.
-3. "firstStepHint" (خطوة مساعدة): أول خطوة فعلية في الحل دون إعطاء الناتج النهائي.
-4. "ruleUsed": القاعدة الرياضية الدقيقة المستخدمة في الدرس.
-5. "steps": خطوات الحل الكاملة والمرتبة.
-6. "whyCorrect": تفسير منطقي موجز يوضح لماذا النتيجة صحيحة.
-7. "mistakeClue": تنبيه واضح ولطيف للخطأ الشائع الذي قد يقع فيه الطالب.`,
+2. "options": مصفوفة من 4 خيارات واضحة ومختلفة تماماً تتضمن "displayAnswer" بالضبط مع 3 مشتتات منطقية تعكس الأخطاء الشائعة في الدرس فقط.
+3. "initialHint" (تلميح أولي): إشارة لطيفة لبداية التفكير دون كشف الحل أو الرقم النهائي.
+4. "firstStepHint" (خطوة مساعدة): أول خطوة فعلية في الحل دون إعطاء الناتج النهائي.
+5. "ruleUsed" و "howApplied" (كيف نستخدم المفهوم): شرح واضح ومختصر لتطبيق القاعدة في هذا التمرين.
+6. "steps": خطوات الحل الكاملة والمرتبة.
+7. "whyCorrect" و "whyNeeded" (لماذا نحتاجه): تفسير موجز لماذا النتيجة صحيحة وفائدتها العملية في الواقع.
+8. "mistakeClue": تنبيه واضح ولطيف للخطأ الشائع الذي قد يقع فيه الطالب.`,
           config: {
             responseMimeType: 'application/json',
             responseSchema: {
@@ -454,6 +588,11 @@ ${notationHint}
                 topicTitle: { type: Type.STRING, description: 'اسم المهارة أو الموضوع داخل الدرس' },
                 prompt: { type: Type.STRING, description: 'نص المسألة بوضوح (مثل: أوجد... / قرّب... / اكتب...)' },
                 displayAnswer: { type: Type.STRING, description: 'الإجابة النهائية الدقيقة والمختصرة' },
+                options: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: '4 خيارات مختلفة تماماً تتضمن الإجابة الصحيحة و3 خيارات خطأ منطقية',
+                },
                 acceptableAnswers: {
                   type: Type.ARRAY,
                   items: { type: Type.STRING },
@@ -462,24 +601,29 @@ ${notationHint}
                 initialHint: { type: Type.STRING, description: 'تلميح أولي لطيف بدون كشف الجواب' },
                 firstStepHint: { type: Type.STRING, description: 'الخطوة الأولى في الحل بدون كشف الناتج النهائي' },
                 ruleUsed: { type: Type.STRING, description: 'القاعدة العلمية المستخدمة' },
+                howApplied: { type: Type.STRING, description: 'كيف نستخدم المفهوم في هذا التمرين؟' },
                 steps: {
                   type: Type.ARRAY,
                   items: { type: Type.STRING },
                   description: 'خطوات الحل الكاملة خطوة بخطوة',
                 },
                 whyCorrect: { type: Type.STRING, description: 'لماذا هذه الإجابة صحيحة؟' },
+                whyNeeded: { type: Type.STRING, description: 'لماذا نحتاجه في الواقع؟' },
                 mistakeClue: { type: Type.STRING, description: 'تلميح عن الخطأ الشائع عند الإجابة الخاطئة' },
               },
               required: [
                 'topicTitle',
                 'prompt',
                 'displayAnswer',
+                'options',
                 'acceptableAnswers',
                 'initialHint',
                 'firstStepHint',
                 'ruleUsed',
+                'howApplied',
                 'steps',
                 'whyCorrect',
+                'whyNeeded',
                 'mistakeClue',
               ],
             },

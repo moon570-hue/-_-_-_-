@@ -19,6 +19,7 @@ import type {
 } from '../types';
 import { REQUIRED_EXERCISES_TO_UNLOCK } from '../data/lesson1GraduatedExercises';
 import { ALL_LESSONS } from '../data/unitsData';
+import { preloadMajorExamplesForLesson } from '../utils/majorExamplesCache';
 import { formatMathText, isMathAnswerCorrect } from '../utils/notation';
 import { ConceptSkillsAccordion } from './ConceptSkillsAccordion';
 import { ExplorationChalkboard } from './ExplorationChalkboard';
@@ -155,6 +156,12 @@ export function LessonPlayerScreen({
   useEffect(() => {
     return scrollViewportToTop();
   }, [lesson.id, phase, stationIdx, masteryTab, scrollViewportToTop]);
+
+  useEffect(() => {
+    if (lesson.id === 1) {
+      preloadMajorExamplesForLesson(lesson, user.major, notation);
+    }
+  }, [lesson, notation, user.major]);
 
   const handleMasteryExercisesProgress = useCallback((solved: number, total: number) => {
     setMasteryExercisesProgress((prev) =>
@@ -1159,7 +1166,7 @@ export function LessonPlayerScreen({
                     </div>
                     <p className="text-amber-900">
                       {formatMathText(
-                        `أكمل الإجابة عن التمارين الـ ${REQUIRED_EXERCISES_TO_UNLOCK} الأساسية (3 متدرجة + 3 تراكمية + 3 تكاملية) وعرض خطوات حلّها لفتح «المحطة التالية».`,
+                        `أكمل الإجابة عن التمارين الـ ${REQUIRED_EXERCISES_TO_UNLOCK} الأساسية (3 تأسيس + 3 تطبيق متوسط + 2 تراكمي + 2 تكاملي) لفتح «المحطة التالية».`,
                         notation
                       )}
                     </p>

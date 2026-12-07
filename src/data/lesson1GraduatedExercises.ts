@@ -1,6 +1,7 @@
 import type {
   ExerciseCategory,
   ExerciseDifficulty,
+  ExerciseStageId,
   LessonData,
   SmartExerciseItem,
 } from '../types';
@@ -10,8 +11,52 @@ export const MAX_EXERCISES_PER_CATEGORY = 10;
 export const MAX_EXTRA_EXERCISES_PER_CATEGORY = 10;
 export const CORE_EXERCISES_PER_CATEGORY = 3;
 export const INITIAL_EXERCISES_COUNT = CORE_EXERCISES_PER_CATEGORY;
-export const TOTAL_CORE_EXERCISES = CORE_EXERCISES_PER_CATEGORY * 3;
+export const TOTAL_CORE_EXERCISES = 10;
 export const REQUIRED_EXERCISES_TO_UNLOCK = TOTAL_CORE_EXERCISES;
+
+export interface CoreStageMeta {
+  id: ExerciseStageId;
+  title: string;
+  subtitle: string;
+  count: number;
+  category: ExerciseCategory;
+  difficulty: ExerciseDifficulty;
+}
+
+export const CORE_STAGE_CONFIG: CoreStageMeta[] = [
+  {
+    id: 'foundational',
+    title: 'تأسيس الفكرة',
+    subtitle: 'النمط البسيط والمباشر',
+    count: 3,
+    category: 'graduated',
+    difficulty: 'easy',
+  },
+  {
+    id: 'intermediate',
+    title: 'التطبيق المتوسط',
+    subtitle: 'تدرّج المهارة',
+    count: 3,
+    category: 'graduated',
+    difficulty: 'medium',
+  },
+  {
+    id: 'cumulative',
+    title: 'التمارين التراكمية',
+    subtitle: 'الربط بالسابق',
+    count: 2,
+    category: 'cumulative',
+    difficulty: 'medium',
+  },
+  {
+    id: 'integrative',
+    title: 'التمارين التكاملية',
+    subtitle: 'تحدي الواقع',
+    count: 2,
+    category: 'integrative',
+    difficulty: 'medium',
+  },
+];
 
 function fmtNum(n: number): string {
   return n.toLocaleString('en-US');
@@ -776,6 +821,263 @@ export const LESSON_1_INTEGRATIVE_BANK: SmartExerciseItem[] = [
   },
 ];
 
+const CORE_STAGE_CURATED_ENRICHMENTS: Record<
+  string,
+  {
+    stage: ExerciseStageId;
+    options: string[];
+    howApplied: string;
+    whyNeeded: string;
+  }
+> = {
+  'l1-g-1': {
+    stage: 'foundational',
+    options: ['1', '0', '10', '9'],
+    howApplied:
+      'نعدّ العناصر الموجودة داخل الصندوق، وعند غياب أي قطعة تماماً نستخدم الرمز 0 للتعبير عن الفراغ الكامل.',
+    whyNeeded:
+      'لتمييز الحالة الفارغة تماماً عن وجود قطعة واحدة (1)، فيفهم القارئ والسجلّ الرقمي أن الكمية معدومة بدقة.',
+  },
+  'l1-g-2': {
+    stage: 'foundational',
+    options: ['4', '400', '40', '14'],
+    howApplied:
+      'نضع عدد حزم العشرات (4) في منزلة العشرات، ونضع الصفر (0) في منزلة الآحاد الخالية لحفظ الخانة، فيُكتب العدد 40.',
+    whyNeeded:
+      'لتجميع الكميات بالعشرات بدلاً من عدّ 40 قطعة واحدة تلو الأخرى، ومنع الخلط بين 4 وحدات (4) وأربع عشرات (40).',
+  },
+  'l1-g-3': {
+    stage: 'foundational',
+    options: ['700', '7', '70', '7,000'],
+    howApplied:
+      'نعدّ المنازل من اليمين إلى اليسار: آحاد (2)، عشرات (4)، مئات (7)؛ وجود الرقم 7 في منزلة المئات يجعل قيمته المكانية 700.',
+    whyNeeded:
+      'لأن قيمة الرقم لا تأتي من شكله وحده، بل من منزلته داخل العدد؛ فالرقم 7 في المئات يساوي سبعمئة.',
+  },
+  'l1-g-6': {
+    stage: 'intermediate',
+    options: ['250', '300', '200', '240'],
+    howApplied:
+      'نحدّد منزلة المئات (2)، ثم نفحص المنزلة المجاورة لها يميناً وهي العشرات (4)؛ ولأن 4 أقل من 5، تبقى المئات 2 كما هي وتتحول العشرات والآحاد إلى أصفار: 200.',
+    whyNeeded:
+      'لتفادي فخّ النظر إلى الآحاد (8) عند التقريب لأقرب مئة؛ فالقرار يعتمد فقط على العشرات (4) الأقرب إلى 200 منه إلى 300.',
+  },
+  'l1-g-7': {
+    stage: 'intermediate',
+    options: ['4,095', '4,509', '4,059', 'جميعها متساوية'],
+    howApplied:
+      'بما أن الأعداد الثلاثة تتكون من 4 خانات وتبدأ بالرقم 4 في الألوف، نقارن الخانة التالية من اليسار (المئات): 5 أكبر من 0، إذن 4,509 هو الأكبر مباشرة.',
+    whyNeeded:
+      'لمقارنة القيم الكبرى بسرعة من اليسار إلى اليمين دون الانخداع بوجود الرقم 9 في منزلة العشرات أو الآحاد.',
+  },
+  'l1-g-8': {
+    stage: 'intermediate',
+    options: ['639', '6,390', '6,093', '6,039'],
+    howApplied:
+      'نرتّب المنازل من اليسار لليمين (ألوف، مئات، عشرات، آحاد) ونحفظ منزلة المئات الخالية بالصفر (0)، فيُكتب العدد 6,039.',
+    whyNeeded:
+      'لحفظ وزن الخانات الكبرى ومنع تقلّص العدد من ستة آلاف إلى مئات (639) عند تدوين القيم.',
+  },
+  'l1-c-1': {
+    stage: 'cumulative',
+    options: ['2', '200', '20', '5,240'],
+    howApplied:
+      'نترجم الصيغة اللفظية أولاً إلى أرقام (5,240) مع حفظ الآحاد بالصفر، ثم نحدّد منزلة الرقم 2 (الخانة الثالثة من اليمين = المئات) فتكون قيمته 200.',
+    whyNeeded:
+      'للربط بين قراءة الأعداد لفظياً وتحديد وزن كل رقم مكانياً داخل التقارير والجداول الرقمية.',
+  },
+  'l1-c-4': {
+    stage: 'cumulative',
+    options: ['3,682', '3,600', '3,700', '4,000'],
+    howApplied:
+      'نصفّ المنازل من اليسار لليمين لتكوين العدد (3,682)، ثم نفحص منزلة العشرات (8 ≥ 5) لنرفع المئات إلى 7 ونصفّر العشرات والآحاد: 3,700.',
+    whyNeeded:
+      'للجمع بين بناء العدد من منازله وتقديره سريعاً لأقرب مئة في خطوة واحدة مترابطة.',
+  },
+  'l1-i-4': {
+    stage: 'integrative',
+    options: ['13,000', '12,000', '12,510', '12,500'],
+    howApplied:
+      'نقرّب كل قراءة لأقرب ألف بفحص خانة المئات: في 12,480 المئات 4 (< 5) فتصبح 12,000، وفي 12,510 المئات 5 (≥ 5) فترتفع إلى 13,000، وبالمقارنة تكون القيمة الأعلى 13,000.',
+    whyNeeded:
+      'لفهم كيف يغيّر الفرق الدقيق حول منتصف الألف (500) تصنيف الأرقام المالية في تقارير الإدارة الموجزة.',
+  },
+  'l1-i-8': {
+    stage: 'integrative',
+    options: ['25,060', '25,000', '26,000', '25,100'],
+    howApplied:
+      'نحوّل العبارة اللفظية إلى أرقام مع حفظ منزلة المئات الخالية بالصفر (25,060)، ثم نفحص منزلة العشرات (6 ≥ 5) فترتفع المئات من 0 إلى 1 لتصبح الميزانية المقربة 25,100.',
+    whyNeeded:
+      'لضمان قراءة العقود اللفظية بدقة تامة دون إسقاط الأصفار الحافظة للمنزلة، وتلخيصها بأمان في الملخصات المالية.',
+  },
+};
+
+export function buildSafeOptionsForExercise(ex: SmartExerciseItem): string[] {
+  if (Array.isArray(ex.options) && ex.options.length === 4) {
+    return ex.options;
+  }
+
+  const seen = new Set<string>();
+  const cleanAdd = (val: string, bucket: string[]) => {
+    const trimmed = val.trim();
+    if (!trimmed) return;
+    const norm = trimmed.replace(/,/g, '');
+    if (seen.has(norm)) return;
+    seen.add(norm);
+    bucket.push(trimmed);
+  };
+
+  const distractors: string[] = [];
+  const ansNorm = ex.displayAnswer.trim().replace(/,/g, '');
+  seen.add(ansNorm);
+
+  if (Array.isArray(ex.specificMistakes)) {
+    for (const m of ex.specificMistakes) {
+      const candidate = m.wrongValues.find((v) => v.includes(',')) ?? m.wrongValues[0];
+      if (candidate) cleanAdd(candidate, distractors);
+    }
+  }
+
+  const numericAns = Number(ansNorm);
+  if (Number.isFinite(numericAns) && Number.isInteger(numericAns) && numericAns >= 0) {
+    const extraCandidates =
+      numericAns === 0
+        ? [1, 10, 100]
+        : numericAns < 100
+          ? [numericAns * 10, Math.max(1, Math.floor(numericAns / 10)), numericAns + 10]
+          : numericAns % 1000 === 0
+            ? [
+                Math.max(100, Math.floor(numericAns / 10)),
+                numericAns + 1000,
+                Math.max(1000, numericAns - 1000),
+              ]
+            : numericAns % 100 === 0
+              ? [
+                  Math.max(10, Math.floor(numericAns / 10)),
+                  numericAns + 100,
+                  Math.max(100, numericAns - 100),
+                ]
+              : [numericAns + 10, numericAns + 100, Math.max(10, numericAns - 10)];
+
+    for (const num of extraCandidates) {
+      if (distractors.length >= 3) break;
+      cleanAdd(fmtNum(num), distractors);
+    }
+  }
+
+  let fallbackCounter = 11;
+  while (distractors.length < 3) {
+    cleanAdd(fmtNum(fallbackCounter * 10), distractors);
+    fallbackCounter += 7;
+  }
+
+  const topThree = distractors.slice(0, 3);
+  let hash = 0;
+  for (let i = 0; i < ex.id.length; i++) {
+    hash = (hash * 31 + ex.id.charCodeAt(i)) >>> 0;
+  }
+  const insertAt = hash % 4;
+  const result = [...topThree];
+  result.splice(insertAt, 0, ex.displayAnswer);
+  return result;
+}
+
+export function getCoreTenExercisesForLesson(lesson: LessonData): SmartExerciseItem[] {
+  if (lesson.id === 1) {
+    const byId = new Map<string, SmartExerciseItem>();
+    for (const item of [
+      ...LESSON_1_GRADUATED_BANK,
+      ...LESSON_1_CUMULATIVE_BANK,
+      ...LESSON_1_INTEGRATIVE_BANK,
+    ]) {
+      byId.set(item.id, item);
+    }
+
+    const orderedIds = [
+      'l1-g-1',
+      'l1-g-2',
+      'l1-g-3',
+      'l1-g-6',
+      'l1-g-7',
+      'l1-g-8',
+      'l1-c-1',
+      'l1-c-4',
+      'l1-i-4',
+      'l1-i-8',
+    ];
+
+    return orderedIds
+      .map((id) => byId.get(id))
+      .filter((item): item is SmartExerciseItem => Boolean(item))
+      .map((ex, idx) => {
+        const enrichment = CORE_STAGE_CURATED_ENRICHMENTS[ex.id];
+        const stage: ExerciseStageId =
+          enrichment?.stage ??
+          (idx < 3
+            ? 'foundational'
+            : idx < 6
+              ? 'intermediate'
+              : idx < 8
+                ? 'cumulative'
+                : 'integrative');
+        return {
+          ...ex,
+          stage,
+          options: enrichment?.options ?? buildSafeOptionsForExercise(ex),
+          howApplied: enrichment?.howApplied ?? ex.ruleUsed,
+          whyNeeded: enrichment?.whyNeeded ?? ex.whyCorrect,
+          isCore: true,
+        };
+      });
+  }
+
+  const stageByIndex = (idx: number): ExerciseStageId => {
+    if (idx < 3) return 'foundational';
+    if (idx < 6) return 'intermediate';
+    if (idx < 8) return 'cumulative';
+    return 'integrative';
+  };
+
+  const categoryByStage = (stage: ExerciseStageId): ExerciseCategory => {
+    if (stage === 'cumulative') return 'cumulative';
+    if (stage === 'integrative') return 'integrative';
+    return 'graduated';
+  };
+
+  const baseList = lesson.exercises.length > 0 ? lesson.exercises : [];
+  const result: SmartExerciseItem[] = [];
+  for (let idx = 0; idx < TOTAL_CORE_EXERCISES; idx++) {
+    const src = baseList[idx % Math.max(1, baseList.length)];
+    if (!src) break;
+    const stage = stageByIndex(idx);
+    const ex: SmartExerciseItem = {
+      id: `${lesson.id}-core-${idx + 1}`,
+      category: categoryByStage(stage),
+      stage,
+      difficulty: idx < 3 ? 'easy' : 'medium',
+      topicTitle: lesson.title,
+      conceptKey: `lesson-${lesson.id}-core-${idx}`,
+      prompt: src.prompt,
+      acceptableAnswers: src.acceptableAnswers,
+      displayAnswer: src.displayAnswer,
+      initialHint: src.differenceNote || 'اقرأ المعطيات بهدوء وحدد القاعدة المناسبة للدرس.',
+      firstStepHint: src.steps[0] ?? 'ابدأ بتطبيق القاعدة الأساسية لهذا الدرس خطوة بخطوة.',
+      ruleUsed: lesson.drySubtitle || lesson.hookSummary,
+      howApplied: src.steps.join(' ← ') || lesson.twoLineSolution,
+      whyNeeded: src.steps[src.steps.length - 1] ?? lesson.hookSummary,
+      steps: src.steps,
+      whyCorrect: src.steps[src.steps.length - 1] ?? `الناتج هو ${src.displayAnswer}.`,
+      mistakeClue: 'راجع المعطيات وترتيب الخطوات وفق توصيف الدرس ثم أعد المحاولة.',
+      isCore: true,
+    };
+    result.push({
+      ...ex,
+      options: buildSafeOptionsForExercise(ex),
+    });
+  }
+  return result;
+}
+
 export function getInitialExercisesForLesson(
   lesson: LessonData,
   category: ExerciseCategory
@@ -789,6 +1091,9 @@ export function getInitialExercisesForLesson(
           : LESSON_1_INTEGRATIVE_BANK;
     return bank.slice(0, CORE_EXERCISES_PER_CATEGORY).map((ex) => ({
       ...ex,
+      options: buildSafeOptionsForExercise(ex),
+      howApplied: ex.howApplied ?? ex.ruleUsed,
+      whyNeeded: ex.whyNeeded ?? ex.whyCorrect,
       isCore: true,
     }));
   }
@@ -817,9 +1122,18 @@ export function getFallbackPoolForLesson(
   category: ExerciseCategory
 ): SmartExerciseItem[] {
   if (lesson.id === 1) {
-    if (category === 'graduated') return LESSON_1_GRADUATED_BANK;
-    if (category === 'cumulative') return LESSON_1_CUMULATIVE_BANK;
-    return LESSON_1_INTEGRATIVE_BANK;
+    const pool =
+      category === 'graduated'
+        ? LESSON_1_GRADUATED_BANK
+        : category === 'cumulative'
+          ? LESSON_1_CUMULATIVE_BANK
+          : LESSON_1_INTEGRATIVE_BANK;
+    return pool.map((ex) => ({
+      ...ex,
+      options: buildSafeOptionsForExercise(ex),
+      howApplied: ex.howApplied ?? ex.ruleUsed,
+      whyNeeded: ex.whyNeeded ?? ex.whyCorrect,
+    }));
   }
   return getInitialExercisesForLesson(lesson, category);
 }
@@ -861,8 +1175,11 @@ export function isExerciseSafeForLesson(lessonId: number, raw: unknown): raw is 
       item.initialHint,
       item.firstStepHint,
       item.ruleUsed,
+      item.howApplied ?? '',
+      item.whyNeeded ?? '',
       item.whyCorrect,
       item.mistakeClue,
+      ...(Array.isArray(item.options) ? item.options : []),
       ...item.steps,
     ].join(' ');
 
@@ -1262,7 +1579,23 @@ export function generateParametricSimilarExercise(
     }
 
     if (candidate && !avoidPrompts.has(candidate.prompt.trim())) {
-      return { ...candidate, isCore: false, isSimilarVariant: true };
+      const cleaned: SmartExerciseItem = {
+        ...candidate,
+        specificMistakes:
+          candidate.specificMistakes === source.specificMistakes &&
+          candidate.displayAnswer !== source.displayAnswer
+            ? undefined
+            : candidate.specificMistakes,
+        options: undefined,
+        howApplied: candidate.ruleUsed,
+        whyNeeded: candidate.whyCorrect,
+        isCore: false,
+        isSimilarVariant: true,
+      };
+      return {
+        ...cleaned,
+        options: buildSafeOptionsForExercise(cleaned),
+      };
     }
   }
 
@@ -1272,13 +1605,17 @@ export function generateParametricSimilarExercise(
     pool.find((x) => !avoidPrompts.has(x.prompt.trim())) ??
     pool.find((x) => x.id !== source.id) ??
     source;
-  return {
+  const fallbackCleaned: SmartExerciseItem = {
     ...alt,
     id: uid,
     difficulty: source.difficulty,
+    options: buildSafeOptionsForExercise({ ...alt, id: uid }),
+    howApplied: alt.howApplied ?? alt.ruleUsed,
+    whyNeeded: alt.whyNeeded ?? alt.whyCorrect,
     isSimilarVariant: true,
     isCore: false,
   };
+  return fallbackCleaned;
 }
 
 export function formatCategoryCountLabel(count: number, max: number, useArabicDigits: boolean): string {

@@ -3,21 +3,19 @@ import {
   ArrowLeft,
   ArrowRight,
   Briefcase,
-  CheckCircle2,
   Cpu,
   Globe2,
   GraduationCap,
-  Layers,
+  ImageIcon,
   Sparkles,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import type { LessonData, NotationMode, UserProfile } from '../types';
 import { MAJOR_OPTIONS } from '../data/constants';
 import {
   getLesson1ExamplesForMajor,
   getLesson1MajorOverview,
   LESSON_1_LIFE_BUSINESS_TECH_EXAMPLES,
-  MAX_LIFE_BUSINESS_TECH_EXAMPLES,
-  MAX_SPECIALTY_EXAMPLES,
   type ExampleVisualSpec,
   type Lesson1MajorExample,
 } from '../data/lesson1MajorExamples';
@@ -25,6 +23,22 @@ import {
   getStructuredExampleContent,
   matchExampleRealPhoto,
 } from '../utils/examplePhotoMatcher';
+import { buildExampleSvgDataUrl } from '../utils/exampleVisualImage';
+import {
+  extractSignificantNumbers,
+  generateOfflineParametricExample,
+  getExampleImageCacheKey,
+  getExclusionLists,
+  getPreloadedDomainDecks,
+  getPreloadedImageCache,
+  isDuplicateOrNearDuplicate,
+  TILE_TO_LIFE_CATEGORY,
+  updateCachedDomainDecks,
+  updateCachedExampleImage,
+  type DeckExampleItem,
+  type DomainTileId,
+  type LifeCategory,
+} from '../utils/majorExamplesCache';
 import { formatMathText } from '../utils/notation';
 
 interface MajorExamplesTabProps {
@@ -34,9 +48,18 @@ interface MajorExamplesTabProps {
   onGoToExercises: () => void;
 }
 
-type DeckMode = 'specialty' | 'life';
-type LifeCategory = 'الحياة اليومية' | 'التكنولوجيا' | 'الأعمال والتجارة';
-type DomainTileId = 'specialty' | 'daily' | 'tech' | 'business';
+interface DomainDeckState {
+  examplesByDomain: Record<DomainTileId, DeckExampleItem[]>;
+  activeIndexByDomain: Record<DomainTileId, number>;
+}
+
+function formatExampleCountBadge(count: number, notation: NotationMode): string {
+  if (count <= 0) return 'جاهز';
+  if (count === 1) return formatMathText('1 مثال', notation);
+  if (count === 2) return formatMathText('2 مثالان', notation);
+  if (count <= 10) return formatMathText(`${count} أمثلة`, notation);
+  return formatMathText(`${count} مثالاً`, notation);
+}
 
 async function fetchWithTimeout(
   url: string,
@@ -55,7 +78,7 @@ async function fetchWithTimeout(
 function normalizeServerExample(
   raw: unknown,
   fallbackCategory?: LifeCategory
-): Lesson1MajorExample | null {
+): DeckExampleItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   const title = typeof obj.title === 'string' ? obj.title.trim() : '';
@@ -93,13 +116,14 @@ function normalizeServerExample(
 
   const rawCategory = typeof obj.category === 'string' ? obj.category.trim() : '';
   const category: Lesson1MajorExample['category'] =
-    rawCategory === 'الحياة اليومية' ||
+    fallbackCategory ??
+    (rawCategory === 'الحياة اليومية' ||
     rawCategory === 'الأعمال والتجارة' ||
     rawCategory === 'التكنولوجيا'
       ? rawCategory
       : rawCategory === 'الأعمال' || rawCategory === 'الأعمال والمال'
         ? 'الأعمال والتجارة'
-        : fallbackCategory;
+        : undefined);
 
   const situationText =
     typeof obj.situationText === 'string' && obj.situationText.trim()
@@ -124,6 +148,7 @@ function normalizeServerExample(
     numericalCue,
     ...(category ? { category } : {}),
     visual,
+    isAiGenerated: true,
   };
 }
 
@@ -137,67 +162,119 @@ export function MajorExamplesTab({
   const overview = getLesson1MajorOverview(user.major);
   const curatedMajorPool = getLesson1ExamplesForMajor(user.major);
 
-  // Active deck inside the single main dark card ('specialty' or 'life')
-  const [activeDeck, setActiveDeck] = useState<DeckMode>('specialty');
+  // Start with NO domain tile active so example details stay hidden until user clicks a tile
+  const [activeDomain, setActiveDomain] = useState<DomainTileId | null>(null);
+  const activeDomainRef = useRef<DomainTileId | null>(null);
+  activeDomainRef.current = activeDomain;
 
-  // Specialty examples deck (starts with 1, capped strictly at 10)
-  const [specialtyExamples, setSpecialtyExamples] = useState<Lesson1MajorExample[]>(() =>
-    curatedMajorPool.slice(0, 1)
+  // Atomic per-domain decks + indices so examplesByDomain[domain] and activeIndexByDomain[domain] never desync
+  const [deckState, setDeckState] = useState<DomainDeckState>(() => ({
+    examplesByDomain: getPreloadedDomainDecks(lesson.id, user.major, notation),
+    activeIndexByDomain: {
+      specialty: 0,
+      daily: 0,
+      tech: 0,
+      business: 0,
+    },
+  }));
+
+  const [generatingDomain, setGeneratingDomain] = useState<DomainTileId | null>(null);
+  const generatingDomainRef = useRef<DomainTileId | null>(null);
+
+  // Hydrate per-example image cache immediately from preloaded cache
+  const [imageCache, setImageCache] = useState<Record<string, string>>(() =>
+    getPreloadedImageCache(lesson.id, user.major, notation)
   );
-  const [specialtyIdx, setSpecialtyIdx] = useState(0);
+  const [loadingImageKeys, setLoadingImageKeys] = useState<Record<string, boolean>>({});
+  const [failedAiImageKeys, setFailedAiImageKeys] = useState<Record<string, boolean>>({});
+  const inFlightImageKeysRef = useRef<Set<string>>(new Set());
+  const noApiKeyRef = useRef(false);
 
-  // Life, Business & Technology examples deck (starts empty, capped strictly at 15)
-  const [lifeExamples, setLifeExamples] = useState<Lesson1MajorExample[]>([]);
-  const [lifeIdx, setLifeIdx] = useState(0);
+  const deckLoading = generatingDomain !== null;
+  const activeItems = activeDomain ? deckState.examplesByDomain[activeDomain] : [];
+  const activeIdx = activeDomain ? deckState.activeIndexByDomain[activeDomain] : 0;
+  const activeExample = activeDomain ? activeItems[activeIdx] : undefined;
+  const activeDeckMode: 'specialty' | 'life' =
+    activeDomain === 'specialty' ? 'specialty' : 'life';
 
-  const [deckLoading, setDeckLoading] = useState(false);
+  const activeImageKey =
+    activeDomain && activeExample ? getExampleImageCacheKey(activeDomain, activeExample) : '';
 
-  // Per-item generated image cache so السابق / التالي switch instantaneously
-  const [imageCache, setImageCache] = useState<Record<string, string>>({});
-  const aiImageUnavailableRef = useRef(false);
+  const strictMatchedPhoto =
+    activeDomain && activeExample
+      ? matchExampleRealPhoto(
+          activeExample,
+          activeDeckMode,
+          user.major,
+          !activeExample.isAiGenerated
+        )
+      : undefined;
 
-  const specialtyReachedCap = specialtyExamples.length >= MAX_SPECIALTY_EXAMPLES;
-  const lifeReachedCap = lifeExamples.length >= MAX_LIFE_BUSINESS_TECH_EXAMPLES;
+  const cachedImageUrl = activeImageKey ? imageCache[activeImageKey] : undefined;
+  const isImageGenerating = Boolean(activeImageKey && loadingImageKeys[activeImageKey]);
+  const shouldGenerateAiImage = Boolean(
+    activeDomain &&
+      activeExample &&
+      activeImageKey &&
+      !cachedImageUrl &&
+      !noApiKeyRef.current &&
+      !failedAiImageKeys[activeImageKey] &&
+      (activeExample.isAiGenerated || !strictMatchedPhoto)
+  );
 
-  const activeItems = activeDeck === 'specialty' ? specialtyExamples : lifeExamples;
-  const activeIdx = activeDeck === 'specialty' ? specialtyIdx : lifeIdx;
-  const activeMax =
-    activeDeck === 'specialty' ? MAX_SPECIALTY_EXAMPLES : MAX_LIFE_BUSINESS_TECH_EXAMPLES;
-  const activeExample = activeItems[activeIdx] ?? specialtyExamples[0];
-
-  const activeTileId: DomainTileId =
-    activeDeck === 'specialty'
-      ? 'specialty'
-      : activeExample?.category === 'التكنولوجيا'
-        ? 'tech'
-        : activeExample?.category === 'الأعمال والتجارة'
-          ? 'business'
-          : 'daily';
-
-  const dailyCount = lifeExamples.filter((ex) => ex.category === 'الحياة اليومية').length;
-  const techCount = lifeExamples.filter((ex) => ex.category === 'التكنولوجيا').length;
-  const businessCount = lifeExamples.filter((ex) => ex.category === 'الأعمال والتجارة').length;
-
-  const activeImageKey = activeExample
-    ? `${activeDeck}:${activeIdx}:${activeExample.title}:${notation}`
-    : '';
-  const instantMatchedPhoto = activeExample
-    ? matchExampleRealPhoto(activeExample, activeDeck, user.major)
+  const fallbackDiagramUrl = activeExample
+    ? buildExampleSvgDataUrl(
+        activeExample.visual,
+        activeExample.topicBadge,
+        activeExample.numericalCue,
+        notation
+      )
     : undefined;
+
   const resolvedImageUrl =
-    (activeImageKey ? imageCache[activeImageKey] : undefined) ?? instantMatchedPhoto;
+    cachedImageUrl ??
+    strictMatchedPhoto ??
+    (isImageGenerating || shouldGenerateAiImage ? undefined : fallbackDiagramUrl);
 
-  const structuredContent = activeExample
-    ? getStructuredExampleContent(activeExample, activeDeck, user.major)
-    : null;
+  const structuredContent =
+    activeDomain && activeExample
+      ? getStructuredExampleContent(activeExample, activeDeckMode, user.major)
+      : null;
 
-  // Attempt live AI image generation when configured on the server; always display matched real photo immediately
+  // Keep session cache synchronized whenever examplesByDomain updates (never alters activeDomain)
+  useEffect(() => {
+    updateCachedDomainDecks(lesson.id, user.major, deckState.examplesByDomain, notation);
+  }, [deckState.examplesByDomain, lesson.id, notation, user.major]);
+
+  // Cache strict matched local photos immediately per example key
+  useEffect(() => {
+    if (!activeImageKey || !strictMatchedPhoto || imageCache[activeImageKey]) {
+      return;
+    }
+    if (activeExample?.isAiGenerated) {
+      return;
+    }
+    updateCachedExampleImage(lesson.id, user.major, activeImageKey, strictMatchedPhoto);
+    setImageCache((prev) =>
+      prev[activeImageKey] ? prev : { ...prev, [activeImageKey]: strictMatchedPhoto }
+    );
+  }, [
+    activeExample?.isAiGenerated,
+    activeImageKey,
+    imageCache,
+    lesson.id,
+    strictMatchedPhoto,
+    user.major,
+  ]);
+
+  // Generate scenario-aligned AI image for AI-generated or unmatched examples and persist in cache
   useEffect(() => {
     if (
+      !activeDomain ||
       !activeExample ||
       !activeImageKey ||
-      imageCache[activeImageKey] ||
-      aiImageUnavailableRef.current
+      !shouldGenerateAiImage ||
+      inFlightImageKeysRef.current.has(activeImageKey)
     ) {
       return;
     }
@@ -205,15 +282,20 @@ export function MajorExamplesTab({
     let cancelled = false;
     const targetKey = activeImageKey;
     const targetExample = activeExample;
-    const targetDeck = activeDeck;
+    const targetTile = activeDomain;
     const domainLabel =
-      targetDeck === 'specialty'
+      targetTile === 'specialty'
         ? user.major
-        : targetExample.category === 'الأعمال والتجارة'
+        : targetTile === 'business'
           ? 'الأعمال والمال'
-          : (targetExample.category ?? 'الحياة اليومية');
+          : targetTile === 'tech'
+            ? 'التكنولوجيا'
+            : 'الحياة اليومية';
 
-    async function loadAiPhotoIfAvailable() {
+    inFlightImageKeysRef.current.add(targetKey);
+    setLoadingImageKeys((prev) => ({ ...prev, [targetKey]: true }));
+
+    async function loadScenarioAlignedAiPhoto() {
       try {
         const res = await fetchWithTimeout(
           '/api/generate',
@@ -222,6 +304,7 @@ export function MajorExamplesTab({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               mode: 'example-image',
+              lessonId: lesson.id,
               lessonTitle: lesson.title,
               syllabusScope: lesson.hookSummary,
               major: domainLabel,
@@ -231,294 +314,275 @@ export function MajorExamplesTab({
               notation,
             }),
           },
-          12000
+          15000
         );
         if (res.ok) {
           const data = await res.json();
           if (data?.fallback) {
-            aiImageUnavailableRef.current = true;
+            if (data?.fallbackReason === 'no-api-key') {
+              noApiKeyRef.current = true;
+            }
+            if (!cancelled) {
+              setFailedAiImageKeys((prev) => ({ ...prev, [targetKey]: true }));
+            }
             return;
           }
-          if (!cancelled && typeof data?.imageUrl === 'string' && data.imageUrl.startsWith('data:')) {
+          if (typeof data?.imageUrl === 'string' && data.imageUrl.startsWith('data:')) {
+            updateCachedExampleImage(lesson.id, user.major, targetKey, data.imageUrl);
             setImageCache((prev) =>
               prev[targetKey] ? prev : { ...prev, [targetKey]: data.imageUrl }
             );
+            return;
           }
         }
+        if (!cancelled) {
+          setFailedAiImageKeys((prev) => ({ ...prev, [targetKey]: true }));
+        }
       } catch {
-        // Keep the matched photorealistic image seamlessly
+        if (!cancelled) {
+          setFailedAiImageKeys((prev) => ({ ...prev, [targetKey]: true }));
+        }
+      } finally {
+        inFlightImageKeysRef.current.delete(targetKey);
+        setLoadingImageKeys((prev) => {
+          if (!prev[targetKey]) return prev;
+          const next = { ...prev };
+          delete next[targetKey];
+          return next;
+        });
       }
     }
 
-    loadAiPhotoIfAvailable();
+    loadScenarioAlignedAiPhoto();
 
     return () => {
       cancelled = true;
     };
   }, [
-    activeImageKey,
+    activeDomain,
     activeExample,
-    activeDeck,
-    imageCache,
+    activeImageKey,
     lesson.hookSummary,
+    lesson.id,
     lesson.title,
     notation,
+    shouldGenerateAiImage,
     user.major,
   ]);
 
-  async function generateNextSpecialtyExample() {
-    if (deckLoading || specialtyReachedCap) return;
-    setDeckLoading(true);
-    try {
-      const response = await fetchWithTimeout('/api/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'major-examples',
-          lessonTitle: lesson.title,
-          syllabusScope: lesson.hookSummary,
-          major: user.major,
-          notation,
-          existingTitles: specialtyExamples.map((ex) => ex.title),
-          requestedCount: 1,
-        }),
-      });
-      let nextItem: Lesson1MajorExample | null = null;
-      if (response.ok) {
-        const data = await response.json();
-        if (!data?.fallback && Array.isArray(data?.items) && data.items.length > 0) {
-          nextItem = normalizeServerExample(data.items[0]);
-        }
-      }
-      setSpecialtyExamples((prev) => {
-        if (prev.length >= MAX_SPECIALTY_EXAMPLES) return prev;
-        const existingTitles = new Set(prev.map((x) => x.title.trim()));
-        const candidate =
-          nextItem && !existingTitles.has(nextItem.title.trim())
-            ? nextItem
-            : curatedMajorPool.find((x) => !existingTitles.has(x.title.trim()));
-        if (!candidate) return prev;
-        const updated = [...prev, candidate].slice(0, MAX_SPECIALTY_EXAMPLES);
-        setSpecialtyIdx(updated.length - 1);
-        return updated;
-      });
-    } catch {
-      setSpecialtyExamples((prev) => {
-        if (prev.length >= MAX_SPECIALTY_EXAMPLES) return prev;
-        const existingTitles = new Set(prev.map((x) => x.title.trim()));
-        const candidate = curatedMajorPool.find((x) => !existingTitles.has(x.title.trim()));
-        if (!candidate) return prev;
-        const updated = [...prev, candidate].slice(0, MAX_SPECIALTY_EXAMPLES);
-        setSpecialtyIdx(updated.length - 1);
-        return updated;
-      });
-    } finally {
-      setDeckLoading(false);
+  function getUniqueFallbackExampleForDomain(
+    targetDomain: DomainTileId,
+    existingItems: DeckExampleItem[]
+  ): DeckExampleItem {
+    if (targetDomain === 'specialty') {
+      const curated = curatedMajorPool.find(
+        (x) => !isDuplicateOrNearDuplicate(x, existingItems)
+      );
+      if (curated) return { ...curated };
+    } else {
+      const targetCategory = TILE_TO_LIFE_CATEGORY[targetDomain];
+      const curated = LESSON_1_LIFE_BUSINESS_TECH_EXAMPLES.find(
+        (x) => x.category === targetCategory && !isDuplicateOrNearDuplicate(x, existingItems)
+      );
+      if (curated) return { ...curated };
     }
+
+    return generateOfflineParametricExample(
+      targetDomain,
+      user.major,
+      existingItems,
+      existingItems.length
+    );
   }
 
-  async function generateNextLifeExample(preferredCategory?: LifeCategory) {
-    if (deckLoading || lifeReachedCap) return;
-    setDeckLoading(true);
-    const categories: LifeCategory[] = ['الحياة اليومية', 'الأعمال والتجارة', 'التكنولوجيا'];
-    const nextCategory =
-      preferredCategory ?? categories[lifeExamples.length % categories.length];
+  async function requestServerExampleForDomain(
+    targetDomain: DomainTileId,
+    exclusionSource: DeckExampleItem[]
+  ): Promise<DeckExampleItem | null> {
+    const isSpecialty = targetDomain === 'specialty';
+    const preferredCategory = isSpecialty ? undefined : TILE_TO_LIFE_CATEGORY[targetDomain];
+    const { existingTitles, existingScenarios, existingNumbers } =
+      getExclusionLists(exclusionSource);
+
+    const response = await fetchWithTimeout('/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: isSpecialty ? 'major-examples' : 'life-business-tech-examples',
+        lessonId: lesson.id,
+        lessonTitle: lesson.title,
+        syllabusScope: lesson.hookSummary,
+        major: user.major,
+        ...(preferredCategory ? { preferredCategory } : {}),
+        notation,
+        existingTitles,
+        existingScenarios,
+        existingNumbers,
+        requestedCount: 1,
+      }),
+    });
+
+    if (!response.ok) return null;
+    const data = await response.json();
+    if (data?.fallback || !Array.isArray(data?.items) || data.items.length === 0) {
+      return null;
+    }
+    return normalizeServerExample(data.items[0], preferredCategory);
+  }
+
+  async function generateNextExampleForLockedDomain(lockedTargetDomain: DomainTileId) {
+    if (generatingDomainRef.current !== null) return;
+    generatingDomainRef.current = lockedTargetDomain;
+    setGeneratingDomain(lockedTargetDomain);
+
+    // Lock activeDomain strictly to the domain the user clicked on
+    setActiveDomain(lockedTargetDomain);
+
+    const snapshotList = deckState.examplesByDomain[lockedTargetDomain];
+    let acceptedItem: DeckExampleItem | null = null;
 
     try {
-      const response = await fetchWithTimeout('/api/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'life-business-tech-examples',
-          lessonTitle: lesson.title,
-          syllabusScope: lesson.hookSummary,
-          major: user.major,
-          preferredCategory: nextCategory,
-          notation,
-          existingTitles: lifeExamples.map((ex) => ex.title),
-          requestedCount: 1,
-        }),
-      });
-      let nextItem: Lesson1MajorExample | null = null;
-      if (response.ok) {
-        const data = await response.json();
-        if (!data?.fallback && Array.isArray(data?.items) && data.items.length > 0) {
-          nextItem = normalizeServerExample(data.items[0], nextCategory);
+      const firstCandidate = await requestServerExampleForDomain(
+        lockedTargetDomain,
+        snapshotList
+      );
+      if (firstCandidate && !isDuplicateOrNearDuplicate(firstCandidate, snapshotList)) {
+        acceptedItem = firstCandidate;
+      } else if (firstCandidate) {
+        // Server produced a duplicate or near-duplicate — retry once with rejected item in exclusion list
+        const expandedExclusions = [...snapshotList, firstCandidate];
+        const retryCandidate = await requestServerExampleForDomain(
+          lockedTargetDomain,
+          expandedExclusions
+        );
+        if (retryCandidate && !isDuplicateOrNearDuplicate(retryCandidate, snapshotList)) {
+          acceptedItem = retryCandidate;
         }
       }
-      setLifeExamples((prev) => {
-        if (prev.length >= MAX_LIFE_BUSINESS_TECH_EXAMPLES) return prev;
-        const existingTitles = new Set(prev.map((x) => x.title.trim()));
-        const candidate =
-          nextItem && !existingTitles.has(nextItem.title.trim())
-            ? nextItem
-            : LESSON_1_LIFE_BUSINESS_TECH_EXAMPLES.find(
-                (x) =>
-                  x.category === nextCategory && !existingTitles.has(x.title.trim())
-              ) ??
-              LESSON_1_LIFE_BUSINESS_TECH_EXAMPLES.find(
-                (x) => !existingTitles.has(x.title.trim())
-              );
-        if (!candidate) return prev;
-        const updated = [...prev, candidate].slice(0, MAX_LIFE_BUSINESS_TECH_EXAMPLES);
-        setLifeIdx(updated.length - 1);
-        return updated;
-      });
     } catch {
-      setLifeExamples((prev) => {
-        if (prev.length >= MAX_LIFE_BUSINESS_TECH_EXAMPLES) return prev;
-        const existingTitles = new Set(prev.map((x) => x.title.trim()));
-        const candidate =
-          LESSON_1_LIFE_BUSINESS_TECH_EXAMPLES.find(
-            (x) =>
-              x.category === nextCategory && !existingTitles.has(x.title.trim())
-          ) ??
-          LESSON_1_LIFE_BUSINESS_TECH_EXAMPLES.find(
-            (x) => !existingTitles.has(x.title.trim())
-          );
-        if (!candidate) return prev;
-        const updated = [...prev, candidate].slice(0, MAX_LIFE_BUSINESS_TECH_EXAMPLES);
-        setLifeIdx(updated.length - 1);
-        return updated;
-      });
-    } finally {
-      setDeckLoading(false);
+      // Offline or timeout — seamlessly fall through to unique local/parametric fallback
     }
+
+    setDeckState((prev) => {
+      const currentList = prev.examplesByDomain[lockedTargetDomain];
+      const finalCandidate =
+        acceptedItem && !isDuplicateOrNearDuplicate(acceptedItem, currentList)
+          ? acceptedItem
+          : getUniqueFallbackExampleForDomain(lockedTargetDomain, currentList);
+
+      // Final safety check: never append identical/near-identical item
+      const safeCandidate = isDuplicateOrNearDuplicate(finalCandidate, currentList)
+        ? generateOfflineParametricExample(
+            lockedTargetDomain,
+            user.major,
+            [
+              ...currentList,
+              {
+                ...finalCandidate,
+                numericalCue: `${finalCandidate.numericalCue} ${extractSignificantNumbers(finalCandidate.title).join(' ')}`,
+              },
+            ],
+            currentList.length + 31
+          )
+        : finalCandidate;
+
+      const updatedList = [...currentList, safeCandidate];
+      return {
+        examplesByDomain: {
+          ...prev.examplesByDomain,
+          [lockedTargetDomain]: updatedList,
+        },
+        activeIndexByDomain: {
+          ...prev.activeIndexByDomain,
+          [lockedTargetDomain]: updatedList.length - 1,
+        },
+      };
+    });
+
+    // Guarantee activeDomain remains locked to lockedTargetDomain after generation completes
+    setActiveDomain(lockedTargetDomain);
+    generatingDomainRef.current = null;
+    setGeneratingDomain(null);
   }
 
   function handleDomainTileClick(tileId: DomainTileId) {
-    if (deckLoading) return;
+    // While generating for a locked target domain, do not switch away
+    if (generatingDomainRef.current !== null) return;
 
-    if (tileId === 'specialty') {
-      setActiveDeck('specialty');
-      return;
-    }
-
-    const targetCategory: LifeCategory =
-      tileId === 'tech'
-        ? 'التكنولوجيا'
-        : tileId === 'business'
-          ? 'الأعمال والتجارة'
-          : 'الحياة اليومية';
-
-    setActiveDeck('life');
-
-    // If an example for this domain already exists in lifeExamples, focus it immediately
-    const existingMatchingIndices = lifeExamples
-      .map((ex, idx) => (ex.category === targetCategory ? idx : -1))
-      .filter((idx) => idx >= 0);
-
-    if (existingMatchingIndices.length > 0) {
-      // If user is already viewing one of this domain's examples, cycle to the next loaded one if available
-      const currentPos = existingMatchingIndices.indexOf(lifeIdx);
-      const nextTargetIdx =
-        currentPos >= 0 && existingMatchingIndices.length > 1
-          ? existingMatchingIndices[(currentPos + 1) % existingMatchingIndices.length]
-          : existingMatchingIndices[0];
-      setLifeIdx(nextTargetIdx);
-      return;
-    }
-
-    // Otherwise add the first curated syllabus-grounded example for this domain instantaneously
-    if (!lifeReachedCap) {
-      const existingTitles = new Set(lifeExamples.map((x) => x.title.trim()));
-      const curatedCandidate = LESSON_1_LIFE_BUSINESS_TECH_EXAMPLES.find(
-        (x) => x.category === targetCategory && !existingTitles.has(x.title.trim())
-      );
-      if (curatedCandidate) {
-        const updated = [...lifeExamples, curatedCandidate].slice(
-          0,
-          MAX_LIFE_BUSINESS_TECH_EXAMPLES
-        );
-        setLifeExamples(updated);
-        setLifeIdx(updated.length - 1);
-      } else {
-        generateNextLifeExample(targetCategory);
-      }
-    }
-  }
-
-  function handleSpecialtyButtonClick() {
-    if (deckLoading) return;
-    if (activeDeck !== 'specialty') {
-      setActiveDeck('specialty');
-      return;
-    }
-    if (!specialtyReachedCap) {
-      generateNextSpecialtyExample();
-    }
-  }
-
-  function handleLifeButtonClick() {
-    if (deckLoading) return;
-    if (activeDeck !== 'life') {
-      setActiveDeck('life');
-      if (lifeExamples.length === 0) {
-        generateNextLifeExample();
-      }
-      return;
-    }
-    if (!lifeReachedCap) {
-      generateNextLifeExample();
+    setActiveDomain(tileId);
+    if (deckState.examplesByDomain[tileId].length === 0) {
+      setDeckState((prev) => {
+        if (prev.examplesByDomain[tileId].length > 0) return prev;
+        const starter = getUniqueFallbackExampleForDomain(tileId, []);
+        return {
+          examplesByDomain: {
+            ...prev.examplesByDomain,
+            [tileId]: [starter],
+          },
+          activeIndexByDomain: {
+            ...prev.activeIndexByDomain,
+            [tileId]: 0,
+          },
+        };
+      });
     }
   }
 
   function handleGenerateMoreExamples() {
-    if (deckLoading) return;
-    if (activeDeck === 'specialty') {
-      if (!specialtyReachedCap) {
-        generateNextSpecialtyExample();
-      }
-      return;
-    }
-    if (!lifeReachedCap) {
-      const preferredCategory: LifeCategory | undefined =
-        activeTileId === 'tech'
-          ? 'التكنولوجيا'
-          : activeTileId === 'business'
-            ? 'الأعمال والتجارة'
-            : activeTileId === 'daily'
-              ? 'الحياة اليومية'
-              : undefined;
-      generateNextLifeExample(preferredCategory);
-    }
+    const targetDomain = activeDomainRef.current;
+    if (!targetDomain || generatingDomainRef.current !== null) return;
+    generateNextExampleForLockedDomain(targetDomain);
   }
 
   function handlePrevInsideCard() {
-    if (activeIdx <= 0) return;
-    if (activeDeck === 'specialty') {
-      setSpecialtyIdx((i) => Math.max(0, i - 1));
-    } else {
-      setLifeIdx((i) => Math.max(0, i - 1));
-    }
+    const targetDomain = activeDomainRef.current;
+    if (!targetDomain) return;
+    setDeckState((prev) => {
+      const curIdx = prev.activeIndexByDomain[targetDomain];
+      if (curIdx <= 0) return prev;
+      return {
+        ...prev,
+        activeIndexByDomain: {
+          ...prev.activeIndexByDomain,
+          [targetDomain]: curIdx - 1,
+        },
+      };
+    });
   }
 
   function handleNextInsideCard() {
-    if (deckLoading) return;
-    if (activeIdx < activeItems.length - 1) {
-      if (activeDeck === 'specialty') {
-        setSpecialtyIdx((i) => i + 1);
-      } else {
-        setLifeIdx((i) => i + 1);
-      }
+    const targetDomain = activeDomainRef.current;
+    if (!targetDomain || generatingDomainRef.current !== null) return;
+
+    const currentList = deckState.examplesByDomain[targetDomain];
+    const currentIdx = deckState.activeIndexByDomain[targetDomain];
+
+    if (currentIdx < currentList.length - 1) {
+      setDeckState((prev) => ({
+        ...prev,
+        activeIndexByDomain: {
+          ...prev.activeIndexByDomain,
+          [targetDomain]: Math.min(
+            prev.examplesByDomain[targetDomain].length - 1,
+            prev.activeIndexByDomain[targetDomain] + 1
+          ),
+        },
+      }));
       return;
     }
-    if (activeDeck === 'specialty' && !specialtyReachedCap) {
-      generateNextSpecialtyExample();
-    } else if (activeDeck === 'life' && !lifeReachedCap) {
-      generateNextLifeExample();
-    }
+
+    generateNextExampleForLockedDomain(targetDomain);
   }
 
-  function getLifeCategoryMeta(category?: Lesson1MajorExample['category']) {
-    if (category === 'الأعمال والتجارة') {
+  function getLifeCategoryMeta(tileId: Exclude<DomainTileId, 'specialty'>) {
+    if (tileId === 'business') {
       return {
         label: 'الأعمال والمال',
         cls: 'border-amber-400/35 bg-amber-400/15 text-amber-200',
         icon: <Briefcase className="h-3.5 w-3.5" />,
       };
     }
-    if (category === 'التكنولوجيا') {
+    if (tileId === 'tech') {
       return {
         label: 'التكنولوجيا',
         cls: 'border-indigo-400/35 bg-indigo-400/15 text-indigo-200',
@@ -532,13 +596,12 @@ export function MajorExamplesTab({
     };
   }
 
-  const isNextDisabled =
-    deckLoading ||
-    (activeIdx >= activeItems.length - 1 &&
-      ((activeDeck === 'specialty' && specialtyReachedCap) ||
-        (activeDeck === 'life' && lifeReachedCap)));
+  const isNextDisabled = !activeDomain || deckLoading;
 
-  const lifeCatMeta = getLifeCategoryMeta(activeExample?.category);
+  const lifeCatMeta =
+    activeDomain && activeDomain !== 'specialty'
+      ? getLifeCategoryMeta(activeDomain)
+      : null;
 
   const domainTiles: {
     id: DomainTileId;
@@ -555,7 +618,7 @@ export function MajorExamplesTab({
       id: 'specialty',
       title: 'التخصص الدراسي',
       subtitle: `تخصص ${user.major}`,
-      badgeText: formatMathText(`${specialtyExamples.length}/${MAX_SPECIALTY_EXAMPLES}`, notation),
+      badgeText: formatExampleCountBadge(deckState.examplesByDomain.specialty.length, notation),
       icon: GraduationCap,
       activeCardCls: 'border-blue-400/75 bg-blue-500/15 ring-1 ring-blue-400/35',
       activeIconCls: 'bg-blue-500/25 text-blue-200 border-blue-400/40',
@@ -566,8 +629,7 @@ export function MajorExamplesTab({
       id: 'daily',
       title: 'الحياة اليومية',
       subtitle: 'العدّ والمقارنة اليومية',
-      badgeText:
-        dailyCount > 0 ? formatMathText(`${dailyCount} مثال`, notation) : 'عرض مثال',
+      badgeText: formatExampleCountBadge(deckState.examplesByDomain.daily.length, notation),
       icon: Globe2,
       activeCardCls: 'border-emerald-400/75 bg-emerald-500/15 ring-1 ring-emerald-400/35',
       activeIconCls: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40',
@@ -578,8 +640,7 @@ export function MajorExamplesTab({
       id: 'tech',
       title: 'التكنولوجيا',
       subtitle: 'الأجهزة والبيانات الرقمية',
-      badgeText:
-        techCount > 0 ? formatMathText(`${techCount} مثال`, notation) : 'عرض مثال',
+      badgeText: formatExampleCountBadge(deckState.examplesByDomain.tech.length, notation),
       icon: Cpu,
       activeCardCls: 'border-indigo-400/75 bg-indigo-500/15 ring-1 ring-indigo-400/35',
       activeIconCls: 'bg-indigo-500/25 text-indigo-200 border-indigo-400/40',
@@ -590,8 +651,7 @@ export function MajorExamplesTab({
       id: 'business',
       title: 'الأعمال والمال',
       subtitle: 'الفواتير والمخزون والتقريب',
-      badgeText:
-        businessCount > 0 ? formatMathText(`${businessCount} مثال`, notation) : 'عرض مثال',
+      badgeText: formatExampleCountBadge(deckState.examplesByDomain.business.length, notation),
       icon: Briefcase,
       activeCardCls: 'border-amber-400/75 bg-amber-500/15 ring-1 ring-amber-400/35',
       activeIconCls: 'bg-amber-500/25 text-amber-200 border-amber-400/40',
@@ -615,79 +675,89 @@ export function MajorExamplesTab({
         </p>
       </div>
 
-      {/* 2. Single Main Dark Card ("المربع الأسود") with Integrated 2x2 Domain Tiles */}
-      {activeExample && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 sm:p-6 text-white shadow-sm space-y-5">
-          {/* 2x2 Interactive Domain Tiles Grid */}
-          <div
-            className="grid grid-cols-2 gap-2 sm:gap-3"
-            role="tablist"
-            aria-label="أقسام التطبيقات الواقعية"
+      {/* 2. Main Dark Card with Integrated 2x2 Domain Tiles + Active Domain Controls */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 sm:p-6 text-white shadow-sm space-y-5">
+        {/* 2x2 Interactive Domain Tiles Grid (Always visible at top) */}
+        <div
+          className="grid grid-cols-2 gap-2 sm:gap-3"
+          role="tablist"
+          aria-label="أقسام التطبيقات الواقعية"
+        >
+          {domainTiles.map((tile) => {
+            const Icon = tile.icon;
+            const isSelected = activeDomain === tile.id;
+            const isLockedOther = deckLoading && !isSelected;
+            return (
+              <button
+                key={tile.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                disabled={isLockedOther}
+                onClick={() => handleDomainTileClick(tile.id)}
+                className={`min-w-0 rounded-xl border p-2.5 sm:p-3.5 text-right transition-all ${
+                  isSelected
+                    ? tile.activeCardCls
+                    : 'border-slate-800 bg-slate-900/80 hover:border-slate-700 hover:bg-slate-900'
+                } ${isLockedOther ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span
+                    className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
+                      isSelected ? tile.activeIconCls : tile.inactiveIconCls
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                  </span>
+
+                  <span
+                    className={`truncate rounded-md border px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                      isSelected
+                        ? tile.activeBadgeCls
+                        : 'border-slate-700/80 bg-slate-800/90 text-slate-300'
+                    }`}
+                  >
+                    {tile.badgeText}
+                  </span>
+                </div>
+
+                <div className="mt-2 truncate font-display text-xs font-bold text-white sm:text-sm">
+                  {tile.title}
+                </div>
+                <div className="mt-0.5 truncate text-[10px] text-slate-400 sm:text-xs">
+                  {tile.subtitle}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Example Content: hidden until one of the 4 domain tiles is clicked */}
+        {activeDomain && activeExample && (
+          <motion.div
+            key={`${activeDomain}:${activeIdx}:${activeExample.title}`}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.22, ease: 'easeOut' }}
+            className="border-t border-slate-800/90 pt-4 space-y-4"
           >
-            {domainTiles.map((tile) => {
-              const Icon = tile.icon;
-              const isSelected = activeTileId === tile.id;
-              return (
-                <button
-                  key={tile.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  disabled={deckLoading}
-                  onClick={() => handleDomainTileClick(tile.id)}
-                  className={`min-w-0 rounded-xl border p-2.5 sm:p-3.5 text-right transition-all cursor-pointer ${
-                    isSelected
-                      ? tile.activeCardCls
-                      : 'border-slate-800 bg-slate-900/80 hover:border-slate-700 hover:bg-slate-900'
-                  } ${deckLoading ? 'opacity-75 cursor-wait' : ''}`}
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span
-                      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
-                        isSelected ? tile.activeIconCls : tile.inactiveIconCls
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                    </span>
-
-                    <span
-                      className={`truncate rounded-md border px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
-                        isSelected
-                          ? tile.activeBadgeCls
-                          : 'border-slate-700/80 bg-slate-800/90 text-slate-300'
-                      }`}
-                    >
-                      {tile.badgeText}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 truncate font-display text-xs font-bold text-white sm:text-sm">
-                    {tile.title}
-                  </div>
-                  <div className="mt-0.5 truncate text-[10px] text-slate-400 sm:text-xs">
-                    {tile.subtitle}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="border-t border-slate-800/90 pt-4 space-y-4">
             {/* Top Domain / Category Badge + Topic Pill + Progress Counter */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                {activeDeck === 'specialty' ? (
+                {activeDomain === 'specialty' ? (
                   <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-400/35 bg-blue-500/15 px-2.5 py-1 text-xs font-bold text-blue-200">
                     <span aria-hidden="true">{majorIcon}</span>
                     <span>التخصص الدراسي: {user.major}</span>
                   </span>
                 ) : (
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold ${lifeCatMeta.cls}`}
-                  >
-                    {lifeCatMeta.icon}
-                    <span>{lifeCatMeta.label}</span>
-                  </span>
+                  lifeCatMeta && (
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold ${lifeCatMeta.cls}`}
+                    >
+                      {lifeCatMeta.icon}
+                      <span>{lifeCatMeta.label}</span>
+                    </span>
+                  )
                 )}
 
                 <span className="rounded-lg border border-teal-400/35 bg-teal-500/15 px-2.5 py-1 text-[11px] font-bold text-teal-200">
@@ -696,7 +766,7 @@ export function MajorExamplesTab({
               </div>
 
               <span className="text-xs font-bold text-slate-300 tabular-nums">
-                {formatMathText(`${activeIdx + 1} من ${activeMax}`, notation)}
+                {formatMathText(`${activeIdx + 1} من ${activeItems.length}`, notation)}
               </span>
             </div>
 
@@ -705,19 +775,24 @@ export function MajorExamplesTab({
               {formatMathText(activeExample.title, notation)}
             </h3>
 
-            {/* 1. Natural Realistic Photo Right At The Top Under The Title */}
-            {resolvedImageUrl && (
-              <div className="relative aspect-[16/10] sm:aspect-[16/9] w-full overflow-hidden rounded-xl border border-slate-700/80 bg-slate-900">
+            {/* Scenario-Aligned Photo or Exact Visual Diagram */}
+            <div className="relative aspect-[16/10] sm:aspect-[16/9] w-full overflow-hidden rounded-xl border border-slate-700/80 bg-slate-900">
+              {resolvedImageUrl ? (
                 <img
                   src={resolvedImageUrl}
                   alt={activeExample.title}
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover object-center"
                 />
-              </div>
-            )}
+              ) : (
+                <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-slate-900/90 px-4 text-center text-xs text-slate-300">
+                  <ImageIcon className="h-6 w-6 animate-pulse text-blue-400" />
+                  <span>جاري توليد صورة مطابقة لمشهد المثال...</span>
+                </div>
+              )}
+            </div>
 
-            {/* 2. Structured Content Directly Below The Image */}
+            {/* Structured Content Directly Below The Image */}
             {structuredContent && (
               <div className="space-y-2.5">
                 <div className="rounded-xl border border-slate-800 bg-slate-900/90 px-3.5 py-2.5 text-xs leading-relaxed text-slate-200 sm:text-sm">
@@ -739,7 +814,7 @@ export function MajorExamplesTab({
                   <span className="inline-flex items-center rounded-lg border border-amber-400/35 bg-amber-400/10 px-3 py-1.5 font-math text-xs font-bold text-amber-200">
                     {formatMathText(activeExample.numericalCue, notation)}
                   </span>
-                  {activeDeck === 'specialty' && activeIdx === 0 && (
+                  {activeDomain === 'specialty' && activeIdx === 0 && (
                     <span className="text-[11px] leading-relaxed text-slate-400">
                       {formatMathText(overview.whereUsed, notation)}
                     </span>
@@ -748,166 +823,69 @@ export function MajorExamplesTab({
               </div>
             )}
 
-            {/* Inside-Card Previous / Next Navigation Controls */}
-            <div className="flex items-center justify-between gap-2 border-t border-slate-800 pt-3">
+            {/* Inside-Card Navigation Controls + Generate More Examples Action */}
+            <div className="space-y-3 border-t border-slate-800 pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={activeIdx <= 0}
+                  onClick={handlePrevInsideCard}
+                  className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+                    activeIdx <= 0
+                      ? 'border-slate-800 bg-slate-900/50 text-slate-600 cursor-not-allowed'
+                      : 'border-slate-700 bg-slate-900 text-slate-100 hover:bg-slate-800 cursor-pointer'
+                  }`}
+                >
+                  <ArrowRight className="h-3.5 w-3.5" />
+                  <span>السابق</span>
+                </button>
+
+                <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                  {activeDomain === 'specialty'
+                    ? formatMathText(
+                        `التخصص الدراسي (${activeIdx + 1} / ${activeItems.length})`,
+                        notation
+                      )
+                    : formatMathText(
+                        `${lifeCatMeta?.label ?? ''} (${activeIdx + 1} / ${activeItems.length})`,
+                        notation
+                      )}
+                </span>
+
+                <button
+                  type="button"
+                  disabled={isNextDisabled}
+                  onClick={handleNextInsideCard}
+                  className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+                    isNextDisabled
+                      ? 'border-slate-800 bg-slate-900/50 text-slate-600 cursor-not-allowed'
+                      : 'border-blue-500/40 bg-blue-600/20 text-blue-200 hover:bg-blue-600/35 cursor-pointer'
+                  }`}
+                >
+                  <span>{deckLoading ? 'جاري التوليد...' : 'التالي'}</span>
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
               <button
                 type="button"
-                disabled={activeIdx <= 0}
-                onClick={handlePrevInsideCard}
-                className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
-                  activeIdx <= 0
-                    ? 'border-slate-800 bg-slate-900/50 text-slate-600 cursor-not-allowed'
-                    : 'border-slate-700 bg-slate-900 text-slate-100 hover:bg-slate-800 cursor-pointer'
+                disabled={deckLoading}
+                onClick={handleGenerateMoreExamples}
+                className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold transition-colors sm:text-sm ${
+                  deckLoading
+                    ? 'border-slate-800 bg-slate-900 text-slate-400 cursor-wait'
+                    : 'border-blue-500/50 bg-blue-600 text-white hover:bg-blue-500 cursor-pointer shadow-xs'
                 }`}
               >
-                <ArrowRight className="h-3.5 w-3.5" />
-                <span>السابق</span>
-              </button>
-
-              <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
-                {activeDeck === 'specialty'
-                  ? formatMathText(
-                      `أمثلة التخصص (${activeIdx + 1} / ${specialtyExamples.length})`,
-                      notation
-                    )
-                  : formatMathText(
-                      `الحياة والأعمال (${activeIdx + 1} / ${lifeExamples.length})`,
-                      notation
-                    )}
-              </span>
-
-              <button
-                type="button"
-                disabled={isNextDisabled}
-                onClick={handleNextInsideCard}
-                className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
-                  isNextDisabled
-                    ? 'border-slate-800 bg-slate-900/50 text-slate-600 cursor-not-allowed'
-                    : 'border-blue-500/40 bg-blue-600/20 text-blue-200 hover:bg-blue-600/35 cursor-pointer'
-                }`}
-              >
-                <span>{deckLoading ? 'جاري التوليد...' : 'التالي'}</span>
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <Sparkles className="h-4 w-4 shrink-0" />
+                <span>
+                  {deckLoading ? 'جاري توليد المثال التالي...' : 'توليد المزيد من الأمثلة'}
+                </span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* 3. Primary Generate More Examples Action + Synchronized Deck Controls */}
-      <div className="space-y-2.5">
-        <button
-          type="button"
-          disabled={
-            deckLoading ||
-            (activeDeck === 'specialty' ? specialtyReachedCap : lifeReachedCap)
-          }
-          onClick={handleGenerateMoreExamples}
-          className={`w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-bold transition-colors ${
-            deckLoading ||
-            (activeDeck === 'specialty' ? specialtyReachedCap : lifeReachedCap)
-              ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
-              : 'border-blue-700 bg-blue-700 text-white hover:bg-blue-800 cursor-pointer shadow-xs'
-          }`}
-        >
-          <Sparkles className="h-4 w-4 shrink-0" />
-          <span>{deckLoading ? 'جاري توليد المثال التالي...' : 'توليد المزيد من الأمثلة'}</span>
-        </button>
-
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <button
-            type="button"
-            disabled={deckLoading || (activeDeck === 'specialty' && specialtyReachedCap)}
-            onClick={handleSpecialtyButtonClick}
-            className={`min-h-[44px] inline-flex items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold transition-colors sm:text-sm ${
-              activeDeck === 'specialty' && specialtyReachedCap
-                ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
-                : activeDeck === 'specialty'
-                  ? 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800 cursor-pointer'
-                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer'
-            }`}
-          >
-            <span className="inline-flex items-center gap-2">
-              <Layers className="h-4 w-4 shrink-0" />
-              <span>
-                {deckLoading && activeDeck === 'specialty' ? 'جاري التوليد...' : 'أمثلة من تخصصي'}
-              </span>
-            </span>
-            <span
-              className={`rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                activeDeck === 'specialty' && specialtyReachedCap
-                  ? 'bg-slate-200 text-slate-500'
-                  : activeDeck === 'specialty'
-                    ? 'bg-white/15 text-blue-200'
-                    : 'bg-slate-100 text-slate-700'
-              }`}
-            >
-              {formatMathText(`${specialtyExamples.length} / ${MAX_SPECIALTY_EXAMPLES}`, notation)}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            disabled={deckLoading || (activeDeck === 'life' && lifeReachedCap)}
-            onClick={handleLifeButtonClick}
-            className={`min-h-[44px] inline-flex items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold transition-colors sm:text-sm ${
-              activeDeck === 'life' && lifeReachedCap
-                ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
-                : activeDeck === 'life'
-                  ? 'border-blue-700 bg-blue-700 text-white hover:bg-blue-800 cursor-pointer'
-                  : 'border-blue-300 bg-blue-50 text-blue-900 hover:bg-blue-100 cursor-pointer'
-            }`}
-          >
-            <span className="inline-flex items-center gap-2">
-              <Sparkles className="h-4 w-4 shrink-0" />
-              <span>
-                {deckLoading && activeDeck === 'life'
-                  ? 'جاري التوليد...'
-                  : 'تطبيقات في الحياة والأعمال'}
-              </span>
-            </span>
-            <span
-              className={`rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                activeDeck === 'life' && lifeReachedCap
-                  ? 'bg-slate-200 text-slate-500'
-                  : activeDeck === 'life'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-white text-blue-800 border border-blue-200'
-              }`}
-            >
-              {formatMathText(
-                `${lifeExamples.length} / ${MAX_LIFE_BUSINESS_TECH_EXAMPLES}`,
-                notation
-              )}
-            </span>
-          </button>
-        </div>
+          </motion.div>
+        )}
       </div>
-
-      {/* Clear Cap Notices (when 10 specialty or 15 life/business/tech examples reached) */}
-      {activeDeck === 'specialty' && specialtyReachedCap && (
-        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/85 px-3.5 py-2.5 text-xs font-semibold text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-700" />
-          <span>
-            {formatMathText(
-              `وصلت إلى الحد الأقصى لأمثلة التخصص (10 من 10 في ${user.major}). استخدم «السابق» و«التالي» لمراجعة الأمثلة أو جرّب «تطبيقات في الحياة والأعمال».`,
-              notation
-            )}
-          </span>
-        </div>
-      )}
-
-      {activeDeck === 'life' && lifeReachedCap && (
-        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/85 px-3.5 py-2.5 text-xs font-semibold text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-700" />
-          <span>
-            {formatMathText(
-              'وصلت إلى الحد الأقصى لتطبيقات الحياة والأعمال والتكنولوجيا (15 من 15 مثالاً). استخدم «السابق» و«التالي» لمراجعة جميع الأمثلة.',
-              notation
-            )}
-          </span>
-        </div>
-      )}
 
       {/* Shortcut to Tab 3 Exercises */}
       <div className="flex justify-end pt-1">
